@@ -1,0 +1,339 @@
+local mod = get_mod("Driptide")
+
+local Breeds = require("scripts/settings/breed/breeds")
+local ItemSlotSettings = require("scripts/settings/item/item_slot_settings")
+local ProfileUtils = require("scripts/utilities/profile_utils")
+local UIProfileSpawner = require("scripts/managers/ui/ui_profile_spawner")
+local UIWorldSpawner = require("scripts/managers/ui/ui_world_spawner")
+local WardrobeSettings = require("scripts/ui/views/inventory_cosmetics_view/inventory_cosmetics_view_settings")
+
+-- The character shown in the middle of the editor. It's in the same room as the one of the cosmetics menu of the game,
+-- which has a camera for each slot. The hooks of the mod customize it like the other characters of the menus.
+local Preview = class("DriptidePreview")
+
+local WORLD_NAME = "Driptide_editor_world"
+local VIEWPORT_NAME = "Driptide_editor_viewport"
+
+-- The room has to be painted before the controls of the editor, they are on the layer 20 like the ones of the other menus.
+-- It's the value of the inventory of the game. The one of the cosmetics menu (35) would hide everything.
+local WORLD_LAYER = 2
+
+local COMPANION_SLOT = "slot_companion_gear_full"
+
+-- Some body parts have to be made again to have the look of the new gear. It's done after the gear, the masks of the
+-- previous one would be used otherwise.
+local BODY_SLOTS =
+{
+  slot_gear_upperbody = { "slot_body_torso", "slot_body_arms" },
+  slot_gear_lowerbody = { "slot_body_legs" },
+}
+
+Preview.init = function(self, view, profile)
+  self._view = view
+  self._profile = profile
+  self._events = {}
+  self._slot_cameras = {}
+  self._changed_slots = {}
+  self._shift = 0
+  self._rotation = 0
+  self._zoom = 0
+  self._focused_slot = nil
+
+  local archetype = profile.archetype
+  local body_size = Breeds[archetype.breed or "human"].body_size
+
+  -- the level sends its units when it's spawned
+  self:_register_event(string.format("event_register_%s_cosmetics_preview_default_camera", body_size), function(camera_unit)
+    self._default_camera = camera_unit
+
+    self._world_spawner:create_viewport(camera_unit, VIEWPORT_NAME, WardrobeSettings.viewport_type, WardrobeSettings.viewport_layer, WardrobeSettings.shading_environment)
+  end)
+
+  self:_register_event("event_register_cosmetics_preview_character_spawn_point", function(unit)
+    self._spawn_point = unit
+  end)
+
+  for slot_name, slot in pairs(ItemSlotSettings) do
+    if slot_name == COMPANION_SLOT then
+      self:_register_event(string.format("event_register_%s_%s_cosmetics_preview_item_camera", archetype.name, slot_name), function(camera_unit)
+        self._slot_cameras[slot_name] = camera_unit
+      end)
+    elseif slot.slot_type == "gear" then
+      self:_register_event(string.format("event_register_%s_%s_cosmetics_preview_item_camera", body_size, slot_name), function(camera_unit)
+        self._slot_cameras[slot_name] = camera_unit
+      end)
+    end
+  end
+
+  self._world_spawner = UIWorldSpawner:new(WORLD_NAME, WORLD_LAYER, WardrobeSettings.timer_name, view.view_name)
+
+  self._world_spawner:spawn_level(WardrobeSettings.level_name)
+end
+
+Preview._register_event = function(self, event_name, func)
+  self[event_name] = function(_, ...)
+    func(...)
+  end
+
+  self._events[event_name] = true
+
+  Managers.event:register(self, event_name, event_name)
+end
+
+Preview.destroy = function(self)
+  for event_name, _ in pairs(self._events) do
+    Managers.event:unregister(self, event_name)
+  end
+
+  self._events = {}
+
+  if self._profile_spawner then
+    self._profile_spawner:destroy()
+
+    self._profile_spawner = nil
+  end
+
+  if self._world_spawner then
+    self._world_spawner:destroy()
+
+    self._world_spawner = nil
+  end
+end
+
+Preview.is_spawned = function(self)
+  return self._profile_spawner ~= nil and self._profile_spawner:spawned()
+end
+
+Preview._spawn_character = function(self)
+  if self._profile_spawner then
+    self._profile_spawner:destroy()
+  end
+
+  local world_spawner = self._world_spawner
+  local profile_spawner = UIProfileSpawner:new("DriptideEditor", world_spawner:world(), world_spawner:camera(), world_spawner:unit_spawner())
+
+  self._profile_spawner = profile_spawner
+
+  -- the character is turned by dragging anywhere around it, not only when the cursor is on it
+  profile_spawner:disable_rotation_input(true)
+
+  local profile = self._profile
+  local archetype = profile.archetype
+  local position = Unit.world_position(self._spawn_point, 1)
+  local rotation = Unit.world_rotation(self._spawn_point, 1)
+  local state_machine, animation_event = self:_get_animation()
+  local _, companion_breed_name = ProfileUtils.has_companion(profile)
+  local companion_breed = companion_breed_name and Breeds[companion_breed_name]
+
+  local companion_data =
+  {
+    ignore = false,
+    position = position,
+    rotation = rotation,
+    state_machine = companion_breed and companion_breed.inventory_state_machine,
+    animation_event = companion_breed and "idle_cosmetics",
+  }
+
+  profile_spawner:spawn_profile(profile, position, rotation, nil, state_machine, animation_event, nil, nil, nil, nil, nil, nil, companion_data)
+
+  -- only one of them is shown at the same time
+  self._is_companion_shown = self._focused_slot == COMPANION_SLOT
+
+  if archetype.companion_breed then
+    if self._is_companion_shown then
+      profile_spawner:toggle_character(false)
+    else
+      profile_spawner:toggle_companion(false)
+    end
+  end
+
+  profile_spawner:set_character_rotation(self._rotation, true)
+  self:_update_wielded_slot()
+end
+
+-- the weapons are shown in the hands of the character
+Preview._get_animation = function(self)
+  local archetype = self._profile.archetype
+  local slot_name = self._focused_slot
+
+  if mod:is_weapon_slot(slot_name) then
+    local item = self._profile.loadout[slot_name]
+
+    return archetype.inventory_state_machine, item and item.inventory_animation_event or "inventory_idle_default"
+  end
+
+  return archetype.character_appearance_state_machine, "character_cosmetics_idle"
+end
+
+Preview._update_wielded_slot = function(self)
+  local slot_name = self._focused_slot
+
+  self._profile_spawner:wield_slot(mod:is_weapon_slot(slot_name) and self._profile.loadout[slot_name] and slot_name or "slot_unarmed")
+end
+
+-- the weapons and the whole character are shown from the default camera, it's still possible to get closer
+Preview._get_default_zoom = function(self)
+  return self._slot_cameras[self._focused_slot] and 1 or 0
+end
+
+-- slot_name: nil to see the whole character
+Preview.focus_slot = function(self, slot_name)
+  local was_weapon = mod:is_weapon_slot(self._focused_slot)
+
+  if self._focused_slot == slot_name then
+    return
+  end
+
+  self._focused_slot = slot_name
+  self._zoom = self:_get_default_zoom()
+  -- the backpacks can only be seen from behind
+  self._rotation = slot_name == "slot_gear_extra_cosmetic" and math.pi or 0
+
+  if self._profile_spawner then
+    if (slot_name == COMPANION_SLOT) ~= self._is_companion_shown then
+      self:_spawn_character()
+    elseif was_weapon or mod:is_weapon_slot(slot_name) then
+      local state_machine, animation_event = self:_get_animation()
+
+      self:_update_wielded_slot()
+      self._profile_spawner:assign_state_machine(state_machine, animation_event)
+    end
+
+    self._profile_spawner:set_character_rotation(self._rotation)
+  end
+
+  self:_update_camera(0.4)
+end
+
+-- Moves the camera sideways, the character is then in the middle of the free space and not behind the panel.
+local function shift_camera(self, camera_unit, time)
+  local world_spawner = self._world_spawner
+  local zoom = self._zoom
+  -- where the camera is going to be
+  local start_position = Vector3.from_array(world_spawner:boxed_camera_start_position())
+  local start_rotation = world_spawner:boxed_camera_start_rotation():unbox()
+  local offset = (Unit.world_position(camera_unit, 1) - start_position) * zoom
+  local rotation = Quaternion.lerp(start_rotation, Unit.world_rotation(camera_unit, 1), zoom)
+  local right = Vector3.normalize(Vector3.flat(Quaternion.right(rotation)))
+  local forward = Vector3.normalize(Vector3.flat(Quaternion.forward(rotation)))
+  local start_fov = math.rad(world_spawner._start_camera_fov)
+  local camera = Unit.camera(camera_unit, "camera")
+  local fov = start_fov + ((camera and Camera.vertical_fov(camera) or start_fov) - start_fov) * zoom
+  -- what it's going to see
+  local to_character = Unit.world_position(self._spawn_point, 1) - (start_position + offset)
+  local visible_width = 2 * Vector3.dot(to_character, forward) * math.tan(fov / 2) * RESOLUTION_LOOKUP.width / RESOLUTION_LOOKUP.height
+
+  offset = offset + right * (Vector3.dot(to_character, right) + visible_width * self._shift)
+
+  world_spawner:set_target_camera_offset(offset.x, offset.y, offset.z, time, math.easeCubic)
+end
+
+-- fraction of the width of the screen
+Preview.set_shift = function(self, shift)
+  if math.abs(shift - self._shift) > 0.001 then
+    self._shift = shift
+
+    self:_update_camera(0)
+  end
+end
+
+Preview._update_camera = function(self, time)
+  if self._default_camera and self._spawn_point and self._slot_cameras.slot_gear_upperbody then
+    -- never the default one: it's the camera that moves
+    local camera_unit = self._slot_cameras[self._focused_slot] or self._slot_cameras.slot_gear_upperbody
+
+    self._world_spawner:interpolate_to_camera(camera_unit, self._zoom, time, math.easeCubic)
+
+    -- the editor can still be used if it doesn't work
+    local success, message = pcall(shift_camera, self, camera_unit, time)
+
+    if not success and not self._has_shift_failed then
+      self._has_shift_failed = true
+
+      mod:info("The camera can't be moved: %s", tostring(message))
+    end
+  end
+end
+
+Preview.zoom = function(self, amount)
+  local zoom = math.clamp(self._zoom + amount, 0, 1)
+
+  if zoom ~= self._zoom then
+    self._zoom = zoom
+
+    self:_update_camera(0.15)
+  end
+end
+
+Preview.rotate = function(self, amount)
+  self._rotation = self._rotation + amount
+
+  if self._profile_spawner then
+    self._profile_spawner:set_character_rotation(self._rotation)
+  end
+end
+
+-- slots: list of the slots that have a new look
+Preview.refresh = function(self, slots)
+  for _, slot_name in ipairs(slots) do
+    self._changed_slots[slot_name] = true
+  end
+end
+
+Preview._update_changed_slots = function(self)
+  local profile_spawner = self._profile_spawner
+  local spawn_data = profile_spawner and profile_spawner._character_spawn_data
+
+  if not next(self._changed_slots) or not spawn_data or profile_spawner:loading() then
+    return
+  end
+
+  -- The game can use the oldest look if a slot changes again while its items are being loaded. The latest look is used
+  -- when it's done.
+  if next(profile_spawner._single_item_profile_loader._slots_loading_data) then
+    return
+  end
+
+  local loadout = spawn_data.profile.loadout
+  local changed_items = {}
+  local next_slots = {}
+
+  for slot_name, _ in pairs(self._changed_slots) do
+    local is_shown = (slot_name == COMPANION_SLOT) == self._is_companion_shown
+
+    if is_shown and loadout[slot_name] then
+      changed_items[slot_name] = loadout[slot_name]
+
+      for _, body_slot_name in ipairs(BODY_SLOTS[slot_name] or {}) do
+        next_slots[body_slot_name] = true
+      end
+    end
+  end
+
+  self._changed_slots = next_slots
+
+  if next(changed_items) then
+    profile_spawner:_change_slot_items(changed_items, loadout, ProfileUtils.generate_visual_loadout(loadout), spawn_data.equipped_items)
+  end
+end
+
+Preview.update = function(self, dt, t, input_service)
+  -- the level can need a few frames to send its units
+  if not self._profile_spawner and self._spawn_point and self._default_camera then
+    self._zoom = self:_get_default_zoom()
+
+    self:_spawn_character()
+    self:_update_camera(0)
+  end
+
+  if self._profile_spawner then
+    self:_update_changed_slots()
+    self._profile_spawner:update(dt, t, input_service)
+  end
+
+  self._world_spawner:update(dt, t)
+end
+
+mod.editor_preview_class = Preview
+
+return Preview
