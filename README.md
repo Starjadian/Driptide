@@ -4,7 +4,7 @@
 
 A client-side wardrobe and weapon skin editor for **Warhammer 40,000: Darktide**. Mix individual outfit pieces, change colors and materials, try compatible weapon skins, and save looks for each character.
 
-**[Download Driptide 0.17.1 Beta](https://github.com/Starjadian/Driptide/releases/download/v0.17.1/Driptide-0.17.1.zip)** · [Release notes](https://github.com/Starjadian/Driptide/releases/tag/v0.17.1) · [Installation and troubleshooting](Driptide/README.txt) · [License](LICENSE)
+**[Download Driptide 0.17.1](https://github.com/Starjadian/Driptide/releases/download/v0.17.1/Driptide-0.17.1.zip)** · [Release notes](https://github.com/Starjadian/Driptide/releases/tag/v0.17.1) · [Installation and troubleshooting](Driptide/README.txt) · [License](LICENSE)
 
 ## What other players see
 
@@ -37,7 +37,7 @@ Select **Outfits** to try a complete piece, or **Single Pieces** to swap individ
 
 Looks are stored in `%APPDATA%\Fatshark\Darktide\Driptide\`. Back up this folder before updating. The [included guide](Driptide/README.txt) covers importing your own For the Drip 0.17.0 presets and uninstalling.
 
-## Beta status
+## Testing and known issues
 
 Lua syntax, simulated module loading, outfit and weapon skin changes, and preset round trips passed local checks. The author tested this build in Darktide. Vortex installation is still unverified. Some gear combinations can clip, and other weapon mods can interfere with melee skin refreshes.
 
