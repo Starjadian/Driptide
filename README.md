@@ -4,13 +4,25 @@
 
 A client-side wardrobe and weapon skin editor for **Warhammer 40,000: Darktide**. Mix individual outfit pieces, change colors and materials, try compatible weapon skins, and save looks for each character.
 
-**[Download Driptide 0.17.1](https://github.com/Starjadian/Driptide/releases/download/v0.17.1/Driptide-0.17.1.zip)** · [Release notes](https://github.com/Starjadian/Driptide/releases/tag/v0.17.1) · [Installation and troubleshooting](Driptide/README.txt) · [License](LICENSE)
+**[Download Driptide 0.17.1](https://github.com/Starjadian/Driptide/releases/download/v0.17.1/Driptide-0.17.1.zip)** · [Screenshots](#screenshots) · [Release notes](https://github.com/Starjadian/Driptide/releases/tag/v0.17.1) · [Installation and troubleshooting](Driptide/README.txt) · [License](LICENSE)
 
 ## What other players see
 
 The appearance changes are local. Other players should see your equipped gear. Driptide can display unowned Aquila store, DLC, event and penance appearances when the game has compatible assets. It grants no inventory items, progression or purchases and does not change weapon stats.
 
 Review [Fatshark's modding policy](https://forums.fatsharkgames.com/t/darktide-modding-policy/75407/1) before using this build. Fatshark flags premium unlocks and progression bypasses in the game service. Approval for this mod's local use of unowned appearances has not been confirmed.
+
+## Screenshots
+
+These shots show the earlier **For the Drip** title. The current editor is called **Driptide**. Select any image to see it at full size.
+
+[![Ophelia, a Psyker in a black and gold Acolyte’s Greatcoat, beside the upper body outfit browser](docs/screenshots/outfits.webp)](https://raw.githubusercontent.com/Starjadian/Driptide/main/docs/screenshots/outfits.webp)
+
+| Materials | Colors |
+| :---: | :---: |
+| [![Ophelia’s gold skull mask beside the headgear material options for cloth, leather and metal](docs/screenshots/materials.webp)](https://raw.githubusercontent.com/Starjadian/Driptide/main/docs/screenshots/materials.webp) | [![Color palette for the Acolyte’s Breeches, with separate controls for trousers and boots](docs/screenshots/colors.webp)](https://raw.githubusercontent.com/Starjadian/Driptide/main/docs/screenshots/colors.webp) |
+| **Patterns** | **Weapon skins** |
+| [![Pattern swatches for the Acolyte’s Greatcoat, with separate controls for the torso, sleeves, belt and gloves](docs/screenshots/patterns.webp)](https://raw.githubusercontent.com/Starjadian/Driptide/main/docs/screenshots/patterns.webp) | [![Blaze Force Sword skins with the Interrogator’s Force Sword selected](docs/screenshots/weapon-skins.webp)](https://raw.githubusercontent.com/Starjadian/Driptide/main/docs/screenshots/weapon-skins.webp) |
 
 ## Install
 
