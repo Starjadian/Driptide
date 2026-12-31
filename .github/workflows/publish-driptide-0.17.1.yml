@@ -1,0 +1,48 @@
+name: Publish Driptide 0.17.1
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-driptide-0.17.1.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'Starjadian/Driptide' && github.event.before == '1ab6534dd6afdb64af87b3cb2b707b5a98bf2166'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the tested archive and publish the beta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Starjadian/Driptide
+        run: |
+          set -euo pipefail
+          commit=1ab6534dd6afdb64af87b3cb2b707b5a98bf2166
+          zip=Driptide-0.17.1.zip
+          gh api "repos/$GH_REPO/contents/downloads/$zip?ref=$commit" -H "Accept: application/vnd.github.raw+json" > "$zip"
+          echo "b56ff7a390bafb42795f18a92804b70285e9fb90eeb7b333fa9cbc7029a8d32e  $zip" | sha256sum --check
+          unzip -tq "$zip"
+          cat > notes.md <<'NOTES'
+          **Download [Driptide-0.17.1.zip](https://github.com/Starjadian/Driptide/releases/download/v0.17.1/Driptide-0.17.1.zip)** under Assets. The two Source code archives are for developers.
+          
+          ### What's included
+          
+          - Mix outfit pieces, recolor materials, and apply compatible melee and ranged weapon skins.
+          - Save looks per character and switch between presets.
+          - Changes are local. The catalog includes unowned premium and DLC appearances when compatible assets are present. Driptide grants no account items or progression.
+          
+          ### Install
+          
+          1. Install [Darktide Mod Loader](https://www.nexusmods.com/warhammer40kdarktide/mods/19) and [Darktide Mod Framework](https://www.nexusmods.com/warhammer40kdarktide/mods/8). Disable For the Drip and its add-ons.
+          2. Install the player ZIP with Vortex or follow the [manual installation guide](https://github.com/Starjadian/Driptide/blob/v0.17.1/Driptide/README.txt).
+          3. In the Mourningstar, type `/driptide` or bind **Esc → Mod Options → Driptide → Toggle Editor**.
+          
+          The author tested this build in Darktide. Some outfit combinations can clip, and other weapon mods can affect melee skin refreshes. Review [Fatshark's modding policy](https://forums.fatsharkgames.com/t/darktide-modding-policy/75407/1) before use.
+          
+          Based on [For the Drip by Adspartan](https://github.com/Adspartan/For_the_Drip) under the MIT license.
+          NOTES
+          gh release create v0.17.1 "$zip" --target "$commit" --title 'Driptide v0.17.1 Beta' --prerelease --notes-file notes.md
