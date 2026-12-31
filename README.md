@@ -16,11 +16,11 @@ Review [Fatshark's modding policy](https://forums.fatsharkgames.com/t/darktide-m
 
 Select any image to see it at full size.
 
-[![Seraphina, a Sister Novitiate in Steel Crucible vestments, beside Driptide’s outfit browser](docs/screenshots/outfits.webp)](https://raw.githubusercontent.com/Starjadian/Driptide/main/docs/screenshots/outfits.webp)
+[![Seraphina, a Sister Novitiate in Steel Crucible vestments, beside Driptide’s outfit browser](docs/screenshots/seraphina-outfits.webp)](https://raw.githubusercontent.com/Starjadian/Driptide/main/docs/screenshots/seraphina-outfits.webp)
 
 | Colors | Materials | Patterns |
 | :---: | :---: | :---: |
-| [![Color palette for Repentia’s Sacrifice with separate controls for boots and trousers](docs/screenshots/colors.webp)](https://raw.githubusercontent.com/Starjadian/Driptide/main/docs/screenshots/colors.webp) | [![Cloth and leather options for Seraphina’s wimple, shown with a glowing ocular implant](docs/screenshots/materials.webp)](https://raw.githubusercontent.com/Starjadian/Driptide/main/docs/screenshots/materials.webp) | [![Pattern swatches for the Anointed Novitiate’s Vestments with controls for the torso, gloves and sleeves](docs/screenshots/patterns.webp)](https://raw.githubusercontent.com/Starjadian/Driptide/main/docs/screenshots/patterns.webp) |
+| [![Color palette for Repentia’s Sacrifice with separate controls for boots and trousers](docs/screenshots/seraphina-colors.webp)](https://raw.githubusercontent.com/Starjadian/Driptide/main/docs/screenshots/seraphina-colors.webp) | [![Cloth and leather options for Seraphina’s wimple, shown with a glowing ocular implant](docs/screenshots/seraphina-materials.webp)](https://raw.githubusercontent.com/Starjadian/Driptide/main/docs/screenshots/seraphina-materials.webp) | [![Pattern swatches for the Anointed Novitiate’s Vestments with controls for the torso, gloves and sleeves](docs/screenshots/seraphina-patterns.webp)](https://raw.githubusercontent.com/Starjadian/Driptide/main/docs/screenshots/seraphina-patterns.webp) |
 
 ## Install
 
