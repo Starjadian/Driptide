@@ -42,9 +42,14 @@ local PANEL_WIDTH, PANEL_TOP, PANEL_BOTTOM = 640, 96, 104
 local PADDING = 24
 
 -- the lists of outfits and of skins, the pictures of the weapons are wider
-local GEAR_GRID = { columns = 4, icon_width = 92, icon_height = 92 }
-local WEAPON_GRID = { columns = 3, icon_width = 178, icon_height = 89 }
-local ITEM_HEIGHT = 144
+local GEAR_GRID = { columns = 4, icon_width = 92, icon_height = 92, item_height = 144 }
+local WEAPON_GRID = { columns = 3, icon_width = 178, icon_height = 89, item_height = 144 }
+-- there are only a few skins for the companions, they can be bigger
+local COMPANION_GRID = { columns = 3, icon_width = 128, icon_height = 128, item_height = 184 }
+
+local COMPANION_SLOT = "slot_companion_gear_full"
+-- what doesn't change with a skin
+local COMPANION_HINTS = { companion_dog = "dog_skins_hint", companion_servo_skull = "servo_skull_skins_hint" }
 
 local TABS = { "items", "color", "material", "pattern", "fit" }
 
@@ -319,8 +324,10 @@ DriptideEditorView._set_page = function(self, page)
   end
 
   self._page = page
-  self._part = WHOLE_ITEM
   self._deleted_look = nil
+
+  self:_set_part(WHOLE_ITEM)
+
   mod.editor_last_page = page
 
   local is_slot = page ~= BODY_PAGE and page ~= LOOKS_PAGE
@@ -329,7 +336,7 @@ DriptideEditorView._set_page = function(self, page)
   local chosen_tab = self._chosen_tab
 
   if is_slot then
-    self:_set_tab(self:_is_tab_available(chosen_tab) and chosen_tab or self:_is_tab_available("items") and "items" or "color")
+    self:_set_tab(self:_is_tab_available(chosen_tab) and chosen_tab or "items")
   else
     self:_set_tab(nil)
   end
@@ -339,9 +346,18 @@ DriptideEditorView._set_page = function(self, page)
   self._preview:focus_slot(is_slot and page or page == BODY_PAGE and "slot_gear_head" or nil)
 end
 
+-- what is painted: the whole item or one of its parts
+DriptideEditorView._set_part = function(self, part)
+  if self._part ~= part then
+    self._part = part
+    self._area = nil
+  end
+end
+
 -- "parts" isn't in the list of the tabs, it's opened from the list of outfits
 DriptideEditorView._set_tab = function(self, tab)
   self._tab = tab
+  self._area = nil
   self._chosen_tab = tab ~= "parts" and tab or "items"
   self._piece_choice = nil
 
@@ -352,15 +368,22 @@ end
 DriptideEditorView._is_tab_available = function(self, tab)
   local slot_name = self._page
 
-  if tab == "color" or tab == "material" or tab == "pattern" then
-    return true
-  elseif tab == "items" then
-    return mod:is_weapon_slot(slot_name) or not mod.material_only_slots[slot_name]
-  elseif tab == "fit" then
+  if tab == "fit" then
     return slot_name == "slot_gear_upperbody" or slot_name == "slot_gear_lowerbody" or slot_name == "slot_gear_head" and self:_has_face()
   end
 
-  return false
+  if tab == "color" or tab == "material" or tab == "pattern" then
+    return slot_name ~= COMPANION_SLOT or mod:can_paint_companion(self:_get_worn_item_name(slot_name))
+  end
+
+  return tab == "items"
+end
+
+-- name of the item that can be seen, the original one when it's a mix of several outfits
+DriptideEditorView._get_worn_item_name = function(self, slot_name)
+  local worn_id = Actions.get_worn(slot_name)
+
+  return worn_id and worn_id ~= ORIGINAL and worn_id or self._profile.loadout[slot_name].name
 end
 
 -- the helmets of some classes replace the whole head, there is no hair or face to change
@@ -531,11 +554,15 @@ DriptideEditorView._draw_widgets = function(self, dt, t, input_service, ui_rende
 
   Kit.begin(ui_renderer, input_service, not input_service:is_null_service())
 
+  self._highlight = nil
+
   self:_draw_title()
   self:_draw_slot_list()
   self:_draw_panel()
   self:_draw_buttons()
   self:_draw_room(input_service)
+
+  self._preview:set_highlight(self._highlight)
 
   Kit.draw_tooltip(self._width, self._height)
   Kit.finish()
@@ -585,6 +612,26 @@ local function draw_tones(entry, x, y, width, height, layer)
   draw_bands(main, x, y, width, main_height, layer)
   draw_bands(first, x, y + main_height, width, other_height, layer)
   draw_bands(second or first, x, y + main_height + other_height, width, other_height, layer)
+end
+
+-- what draw_tones needs to show the color of an item or of a part: the element that was chosen, or the colors of its areas.
+-- nil if it wasn't painted
+local function get_color_sample(slot_name, part)
+  local used_color = Actions.get_used(slot_name, part, "color")
+
+  if used_color then
+    return used_color
+  end
+
+  local tones = {}
+
+  for _, area in ipairs(Catalog.AREAS) do
+    local color = Catalog.get_single_color(Actions.get_area_color(slot_name, part, area.key))
+
+    tones[#tones + 1] = color and color.tones[1]
+  end
+
+  return #tones > 0 and { tones = tones } or nil
 end
 
 local function get_slot_label(slot_name)
@@ -658,14 +705,14 @@ DriptideEditorView._draw_slot_list = function(self)
       end
 
       if is_changed then
-        local used_color = Actions.get_used(slot_name, WHOLE_ITEM, "color")
+        local sample = get_color_sample(slot_name, WHOLE_ITEM)
 
         Kit.text(T("customized"), text_x + text_width - 86, y + 9, 86, 20, 5, 14, { align = "right", color = COLORS.gold })
 
         -- in the corner of the icon
-        if used_color then
+        if sample then
           Kit.rect(text_x - 40, y + CARD_HEIGHT - 34, 28, 28, 6, COLORS.black)
-          draw_tones(used_color, text_x - 38, y + CARD_HEIGHT - 32, 24, 24, 7)
+          draw_tones(sample, text_x - 38, y + CARD_HEIGHT - 32, 24, 24, 7)
         end
       end
 
@@ -842,7 +889,7 @@ end
 DriptideEditorView._draw_slot_page = function(self)
   local slot_name = self._page
   local reset_action = Actions.is_slot_changed(slot_name) and function()
-    self._part = WHOLE_ITEM
+    self:_set_part(WHOLE_ITEM)
 
     Actions.reset_slot(slot_name)
   end
@@ -853,22 +900,30 @@ DriptideEditorView._draw_slot_page = function(self)
 
   for _, tab in ipairs(TABS) do
     if self:_is_tab_available(tab) then
-      tabs[#tabs + 1] = { tab, T(tab == "items" and mod:is_weapon_slot(slot_name) and "tab_skins" or "tab_" .. tab) }
+      tabs[#tabs + 1] = { tab, T(tab == "items" and mod:has_skins(slot_name) and "tab_skins" or "tab_" .. tab) }
     end
   end
 
   local y = PANEL_TOP + 96
-  local clicked_tab = draw_choices(tabs, self._tab == "parts" and "items" or self._tab, self._content_x, y, self._content_width, 42, 19)
 
-  if clicked_tab then
-    self:_do(function()
-      self:_set_tab(clicked_tab)
-    end)
+  if #tabs > 1 then
+    local clicked_tab = draw_choices(tabs, self._tab == "parts" and "items" or self._tab, self._content_x, y, self._content_width, 42, 19)
+
+    if clicked_tab then
+      self:_do(function()
+        self:_set_tab(clicked_tab)
+      end)
+    end
+
+    y = y + 56
   end
 
-  y = y + 56
-
-  if self._tab == "items" then
+  -- undo can bring back an item that doesn't have the tab
+  if self._tab ~= "parts" and not self:_is_tab_available(self._tab) then
+    self:_do(function()
+      self:_set_tab("items")
+    end)
+  elseif self._tab == "items" then
     self:_draw_items_tab(slot_name, y)
   elseif self._tab == "parts" then
     self:_draw_parts_tab(slot_name, y)
@@ -878,7 +933,7 @@ DriptideEditorView._draw_slot_page = function(self)
     y = self:_draw_part_choice(slot_name, y)
 
     if self._tab == "color" then
-      self:_draw_color_tab(slot_name, y)
+      self:_draw_color_tab(slot_name, self:_draw_area_choice(slot_name, y))
     elseif self._tab == "material" then
       self:_draw_material_tab(slot_name, y)
     else
@@ -887,81 +942,167 @@ DriptideEditorView._draw_slot_page = function(self)
   end
 end
 
+-- A title and its buttons, on several lines if they need more space. Returns the position under them.
+-- choices: id, label, tooltip, is_marked, color (shown next to the label)
+-- get_highlight: returns what lights up on the character when the cursor is on a button
+DriptideEditorView._draw_choice_row = function(self, id, title, choices, selected_id, y, on_click, get_highlight)
+  local left = self._content_x + 62
+  local right = self._content_x + self._content_width
+  local x, height, gap = left, 30, 6
+
+  Kit.text(title, self._content_x, y, 62, height, 5, 18, { color = COLORS.text_dark })
+
+  for _, choice in ipairs(choices) do
+    local mark_width = choice.is_marked and 14 or 0
+    local indent = choice.color and 20 or 0
+    local width = math.min(Kit.text_width(choice.label, 17) + 26 + indent + mark_width, 220)
+
+    if x + width > right then
+      x = left
+      y = y + height + gap
+    end
+
+    local options = { selected = choice.id == selected_id, size = 17, tooltip = choice.tooltip, indent = indent }
+    local clicked, hovered = Kit.button(id .. "_" .. choice.id, choice.label, x, y, width - mark_width, height, options)
+
+    if clicked then
+      self:_do(function()
+        on_click(choice.id)
+      end)
+    end
+
+    if hovered then
+      self._highlight = get_highlight(choice.id)
+    end
+
+    if choice.is_marked then
+      Kit.rect(x + width - 12, y + height / 2 - 4, 8, 8, 6, COLORS.gold)
+    end
+
+    if choice.color then
+      draw_bands(choice.color, x + 9, y + height / 2 - 7, 14, 14, 7)
+      Kit.frame(x + 8, y + height / 2 - 8, 16, 16, 8, COLORS.text, 1)
+    end
+
+    x = x + width + gap
+  end
+
+  return y + height + 14
+end
+
+local function make_highlight(slot_name, part, area_key)
+  return
+  {
+    id = slot_name .. "|" .. part .. "|" .. (area_key or ""),
+    slot_name = slot_name,
+    item_names = Actions.get_painted_items(slot_name, part, area_key),
+    texture_slots = area_key and { area_key } or Catalog.GROUP_KEYS.color,
+  }
+end
+
 -- the whole item or only one of its parts, returns the position under it
 DriptideEditorView._draw_part_choice = function(self, slot_name, y)
   local parts = Actions.get_parts(slot_name)
 
   -- the item is a single piece
   if #parts < 2 then
-    self._part = WHOLE_ITEM
+    self:_set_part(WHOLE_ITEM)
 
     return y
   end
 
-  local x = self._content_x
-  local right = x + self._content_width
-  local height, gap = 30, 6
-
-  Kit.text(T("paint"), x, y, 62, height, 5, 18, { color = COLORS.text_dark })
-
-  x = x + 62
-
-  local function choice(id, label, is_painted, tooltip)
-    local width = math.min(Kit.text_width(label, 17) + (is_painted and 40 or 26), 220)
-
-    if x + width > right then
-      x = self._content_x + 62
-      y = y + height + gap
-    end
-
-    local options = { selected = self._part == id, size = 17, tooltip = tooltip }
-
-    if Kit.button("part_" .. id, label, x, y, width - (is_painted and 14 or 0), height, options) then
-      self:_do(function()
-        self._part = id
-      end)
-    end
-
-    -- the part has its own look
-    if is_painted then
-      Kit.rect(x + width - 12, y + height / 2 - 4, 8, 8, 6, COLORS.gold)
-    end
-
-    x = x + width + gap
-  end
-
-  choice(WHOLE_ITEM, T("whole_item"), false, T("whole_item_tooltip"))
-
-  local is_selected_part_listed = self._part == WHOLE_ITEM
+  local choices = { { id = WHOLE_ITEM, label = T("whole_item"), tooltip = T("whole_item_tooltip") } }
+  local is_listed = self._part == WHOLE_ITEM
 
   for _, part in ipairs(parts) do
-    if Actions.is_part_visible(slot_name, part.item_name) then
-      is_selected_part_listed = is_selected_part_listed or self._part == part.item_name
+    local name = part.item_name
 
-      choice(part.item_name, part.label, Actions.is_part_painted(slot_name, part.item_name))
+    if Actions.is_part_visible(slot_name, name) then
+      choices[#choices + 1] =
+      {
+        id = name,
+        label = part.label,
+        -- the part has its own look
+        is_marked = Actions.is_part_painted(slot_name, name),
+      }
+
+      is_listed = is_listed or self._part == name
     end
   end
 
-  if not is_selected_part_listed then
-    self._part = WHOLE_ITEM
+  if not is_listed then
+    self:_set_part(WHOLE_ITEM)
   end
 
-  return y + height + 14
+  return self:_draw_choice_row("part", T("paint"), choices, self._part, y, function(id)
+    self:_set_part(id)
+  end, function(id)
+    return id ~= WHOLE_ITEM and make_highlight(slot_name, id) or nil
+  end)
 end
 
--- button to go back to the original look of a few groups
-DriptideEditorView._draw_original_button = function(self, slot_name, part, groups, x, y, width, height)
+local ALL_AREAS = "all"
+
+-- Only one of the areas that have their own color, like the shirt under a coat. Returns the position under it.
+DriptideEditorView._draw_area_choice = function(self, slot_name, y)
+  local part = self._part
+  local areas = Actions.get_areas(slot_name, part)
+
+  if #areas < 2 then
+    self._area = nil
+
+    return y
+  end
+
+  local choices = { { id = ALL_AREAS, label = T("all_areas") } }
+  local has_two_cloths = areas[2].is_cloth
+  local is_listed = false
+
+  for _, area in ipairs(areas) do
+    local key = area.key
+    local color = Catalog.get_single_color(Actions.get_area_color(slot_name, part, key))
+    local label = not area.is_cloth and "area_armor" or has_two_cloths and "area_cloth_" .. area.code or "area_cloth"
+
+    choices[#choices + 1] =
+    {
+      id = key,
+      label = T(label),
+      tooltip = T("area_tooltip"),
+      color = color and color.tones[1],
+    }
+
+    is_listed = is_listed or self._area == key
+  end
+
+  if not is_listed then
+    self._area = nil
+  end
+
+  return self:_draw_choice_row("area", T("area"), choices, self._area or ALL_AREAS, y, function(id)
+    self._area = id ~= ALL_AREAS and id or nil
+  end, function(id)
+    return id ~= ALL_AREAS and make_highlight(slot_name, part, id) or nil
+  end)
+end
+
+-- button to go back to the original look
+DriptideEditorView._draw_original_button = function(self, is_changed, x, y, on_click)
+  if Kit.button("original", T("original"), x, y, 160, 36, { selected = not is_changed, size = 17, tooltip = T("original_tooltip") }) and is_changed then
+    self:_do(on_click)
+  end
+end
+
+-- the same thing for a list of groups
+DriptideEditorView._draw_original_groups_button = function(self, slot_name, part, groups, x, y)
   local is_changed = false
 
   for _, group in ipairs(groups) do
     is_changed = is_changed or Actions.is_changed(slot_name, part, group)
   end
 
-  if Kit.button("original", T("original"), x, y, width, height, { selected = not is_changed, size = 17, tooltip = T("original_tooltip") }) and is_changed then
-    self:_do(function()
-      Actions.clear_elements(slot_name, part, groups)
-    end)
-  end
+  self:_draw_original_button(is_changed, x, y, function()
+    Actions.clear_elements(slot_name, part, groups)
+  end)
 end
 
 -- returns the position under it
@@ -1056,24 +1197,45 @@ end
 
 DriptideEditorView._draw_color_tab = function(self, slot_name, y)
   local x, width = self._content_x, self._content_width
-  local part = self._part
-  local used_color = Actions.get_used(slot_name, part, "color")
+  local part, area = self._part, self._area
+  local used_color, is_changed
+
+  if area then
+    local texture = Actions.get_area_color(slot_name, part, area)
+
+    used_color = Catalog.get_single_color(texture)
+    is_changed = texture ~= nil
+  else
+    used_color = Actions.get_used(slot_name, part, "color")
+    is_changed = Actions.is_changed(slot_name, part, "color")
+  end
 
   y = self:_draw_families("_family", y)
 
-  local colors = self:_get_found_colors("color", self._family)
+  local colors = self:_get_found_colors(area and "single_color" or "color", self._family)
 
   self:_draw_search(x, y, 280)
   Kit.text(T("color_count", #colors), x + 292, y, 130, 36, 5, 17, { color = COLORS.text_dark })
-  self:_draw_original_button(slot_name, part, { "color" }, x + width - 160, y, 160, 36)
+
+  self:_draw_original_button(is_changed, x + width - 160, y, function()
+    if area then
+      Actions.set_area_color(slot_name, part, area, nil)
+    else
+      Actions.clear_elements(slot_name, part, { "color" })
+    end
+  end)
 
   y = y + 48
 
-  self:_draw_swatches("colors", colors, used_color and used_color.name, y, self._content_bottom - 34, function(entry)
-    Actions.set_element(slot_name, part, "color", entry.name)
+  self:_draw_swatches(area and "area_colors" or "colors", colors, used_color and used_color.name, y, self._content_bottom - 34, function(entry)
+    if area then
+      Actions.set_area_color(slot_name, part, area, entry.texture)
+    else
+      Actions.set_element(slot_name, part, "color", entry.name)
+    end
   end)
 
-  Kit.text(T("current") .. " " .. (used_color and used_color.label or Actions.is_changed(slot_name, part, "color") and T("custom") or T("original_name")), x, self._content_bottom - 26, width, 26, 5, 18, { color = COLORS.text })
+  Kit.text(T("current") .. " " .. (used_color and used_color.label or is_changed and T("custom") or T("original_name")), x, self._content_bottom - 26, width, 26, 5, 18, { color = COLORS.text })
 end
 
 DriptideEditorView._draw_material_list = function(self, slot_name, group, y, bottom)
@@ -1098,7 +1260,7 @@ DriptideEditorView._draw_material_list = function(self, slot_name, group, y, bot
   end
 
   self:_draw_search(x, y, 280)
-  self:_draw_original_button(slot_name, part, { group, group == "fabric" and "dirt" or "rust" }, x + width - 160, y, 160, 36)
+  self:_draw_original_groups_button(slot_name, part, { group, group == "fabric" and "dirt" or "rust" }, x + width - 160, y)
 
   y = y + 48
 
@@ -1276,7 +1438,7 @@ DriptideEditorView._draw_pattern_tab = function(self, slot_name, y)
   local used_entry = Actions.get_used(slot_name, part, group)
 
   Kit.text(T("pattern_hint"), x, y, width - 172, 36, 5, 16, { color = COLORS.text_dark })
-  self:_draw_original_button(slot_name, part, { group }, x + width - 160, y, 160, 36)
+  self:_draw_original_groups_button(slot_name, part, { group }, x + width - 160, y)
 
   y = y + 48
 
@@ -1324,10 +1486,12 @@ DriptideEditorView._draw_pattern_tab = function(self, slot_name, y)
   Kit.text(T("current") .. " " .. (used_entry and used_entry.label or Actions.is_changed(slot_name, part, group) and T("custom") or T("original_name")), x, self._content_bottom - 26, width, 26, 5, 18, { color = COLORS.text })
 end
 
--- the outfits of a slot or the skins of a weapon, nil while they are being loaded
+-- the outfits of a slot or the skins of a weapon or companion, nil while they are being loaded
 DriptideEditorView._get_item_choices = function(self, slot_name)
   if mod:is_weapon_slot(slot_name) then
     return Pieces.get_skins(self._profile.loadout[slot_name])
+  elseif slot_name == COMPANION_SLOT then
+    return Pieces.get_companion_skins(self._profile.loadout[slot_name])
   end
 
   local archetype = self._profile.archetype
@@ -1369,10 +1533,18 @@ DriptideEditorView._draw_item = function(self, slot_name, choice, x, y, width, h
   return clicked
 end
 
+DriptideEditorView._get_items_hint = function(self, slot_name)
+  if mod:is_weapon_slot(slot_name) then
+    return T("skins_hint")
+  end
+
+  return T(slot_name == COMPANION_SLOT and COMPANION_HINTS[self._profile.archetype.companion_breed] or "outfits_hint")
+end
+
 -- Everything that can be worn in a slot, a click is enough to wear it.
 DriptideEditorView._draw_items_tab = function(self, slot_name, y)
   local x, width = self._content_x, self._content_width
-  local is_weapon = mod:is_weapon_slot(slot_name)
+  local is_weapon, has_skins = mod:is_weapon_slot(slot_name), mod:has_skins(slot_name)
   local all_choices = self:_get_item_choices(slot_name)
 
   if not all_choices then
@@ -1401,7 +1573,7 @@ DriptideEditorView._draw_items_tab = function(self, slot_name, y)
   end
 
   self:_draw_search(x, y, width - 140)
-  Kit.text(T(is_weapon and "skin_count" or "outfit_count", #choices), x + width - 130, y, 130, 36, 5, 17, { align = "right", color = COLORS.text_dark })
+  Kit.text(T(has_skins and "skin_count" or "outfit_count", #choices), x + width - 130, y, 130, 36, 5, 17, { align = "right", color = COLORS.text_dark })
 
   y = y + 48
 
@@ -1409,9 +1581,9 @@ DriptideEditorView._draw_items_tab = function(self, slot_name, y)
     Kit.text(T("nothing_found"), x, y + 20, width, 60, 5, 20, { align = "center" })
   end
 
-  local grid = is_weapon and WEAPON_GRID or GEAR_GRID
+  local grid = is_weapon and WEAPON_GRID or slot_name == COMPANION_SLOT and COMPANION_GRID or GEAR_GRID
   local columns, gap = grid.columns, 8
-  local cell_width, cell_height = (width - 18 - gap * (columns - 1)) / columns, ITEM_HEIGHT
+  local cell_width, cell_height = (width - 18 - gap * (columns - 1)) / columns, grid.item_height
   local bottom = self._content_bottom - 52
   local visible_rows = math.max(math.floor((bottom - y + gap) / (cell_height + gap)), 1)
 
@@ -1424,7 +1596,7 @@ DriptideEditorView._draw_items_tab = function(self, slot_name, y)
 
   local function wear(choice)
     self:_do(function()
-      self._part = WHOLE_ITEM
+      self:_set_part(WHOLE_ITEM)
 
       Actions.wear(slot_name, choice.id)
       self:_play_sound(is_weapon and UISoundEvents.weapons_skin_confirm or UISoundEvents.apparel_equip)
@@ -1472,7 +1644,7 @@ DriptideEditorView._draw_items_tab = function(self, slot_name, y)
 
   local hint_width = width - 144
 
-  if not is_weapon then
+  if not has_skins then
     hint_width = hint_width - 156
 
     if Kit.button("single_pieces", T("single_pieces"), x + width - 142, y + 4, 142, 34, { size = 16, tooltip = T("single_pieces_tooltip") }) then
@@ -1482,7 +1654,7 @@ DriptideEditorView._draw_items_tab = function(self, slot_name, y)
     end
   end
 
-  Kit.text(T(is_weapon and "skins_hint" or "outfits_hint"), x + 144, y, hint_width, 42, 5, 15, { wrap = true, color = COLORS.text_dark })
+  Kit.text(self:_get_items_hint(slot_name), x + 144, y, hint_width, 42, 5, 15, { wrap = true, color = COLORS.text_dark })
 end
 
 -- original_name: part of the item that will be replaced, nil to add a new one
@@ -1543,8 +1715,7 @@ DriptideEditorView._draw_parts_tab = function(self, slot_name, y)
     end
 
     button("paint", T("paint_part"), 78, { disabled = not is_visible }, function()
-      self._part = name
-
+      self:_set_part(name)
       self:_set_tab("color")
     end)
 
@@ -1565,12 +1736,12 @@ DriptideEditorView._draw_parts_tab = function(self, slot_name, y)
     end
 
     if Actions.is_part_painted(slot_name, name) then
-      local used_color = Actions.get_used(slot_name, name, "color")
+      local sample = get_color_sample(slot_name, name)
 
-      if used_color then
+      if sample then
         right = right - 22
 
-        draw_tones(used_color, right, row_y + 18, 22, row_height - 36, 6)
+        draw_tones(sample, right, row_y + 18, 22, row_height - 36, 6)
       end
     end
 

@@ -201,21 +201,17 @@ mod.get_listed_skins = function(self, weapon)
     if skin.name ~= own_skin_name then
       local kind = mod:get_catalog_kind(skin)
 
-      if owned_names[skin.name] or kind == "sourced" then
+      -- Only collapse anonymous default marks. A named or sourced finish can
+      -- have the same parts as a mark and must keep its own selectable entry.
+      if owned_names[skin.name] or kind == "sourced" or kind == "named" then
         listed_skins[#listed_skins + 1] = { skin = skin }
-      elseif kind then
+      elseif kind == "anonymous" then
         local mark = get_mark_with_look(skin)
+        local look = mark and get_look(weapon, skin)
 
-        if mark then
-          local look = get_look(weapon, skin)
-
-          if not is_listed_look[look] then
-            is_listed_look[look] = true
-            listed_skins[#listed_skins + 1] = { skin = skin, mark = mark }
-          end
-        elseif kind == "named" then
-          -- Some older skins have a display name but no acquisition source.
-          listed_skins[#listed_skins + 1] = { skin = skin }
+        if look and not is_listed_look[look] then
+          is_listed_look[look] = true
+          listed_skins[#listed_skins + 1] = { skin = skin, mark = mark }
         end
       end
     end

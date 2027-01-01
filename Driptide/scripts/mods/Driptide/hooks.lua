@@ -214,7 +214,8 @@ mod:hook(CLASS.UIProfileSpawner, "_change_slot_items", function (func, self, cha
   local spawn_data = self._loading_profile_data or self._character_spawn_data
 
   if spawn_data and is_current_character(spawn_data.profile) then
-    local success, added_slots = mod:pcall(mod.customize_visual_loadout, mod, visual_loadout, loadout)
+    -- the game loads the new items before it shows them
+    local success, added_slots = mod:pcall(mod.customize_visual_loadout, mod, visual_loadout, loadout, true)
 
     for body_slot_name, _ in pairs(success and added_slots or {}) do
       if changed_items[mod.body_slots[body_slot_name]] and changed_items[body_slot_name] == nil then

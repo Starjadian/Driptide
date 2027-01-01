@@ -62,7 +62,7 @@ local function cached(func)
 end
 
 local GEAR_SLOTS = { "slot_gear_head", "slot_gear_upperbody", "slot_gear_lowerbody", "slot_gear_extra_cosmetic" }
-local WEAPON_SLOTS = { "slot_primary", "slot_secondary" }
+local SKIN_SLOTS = { "slot_companion_gear_full", "slot_primary", "slot_secondary" }
 
 local ORIGINAL = "original"
 
@@ -129,10 +129,10 @@ local function get_changed_slots(data, other_data)
     end
   end
 
-  for _, slot_name in ipairs(WEAPON_SLOTS) do
+  for _, slot_name in ipairs(SKIN_SLOTS) do
     local item = Actions.get_item(slot_name)
 
-    if item and data.weapon_skins[item.name] ~= other_data.weapon_skins[item.name] then
+    if item and mod:get_skin_name(data, slot_name, item) ~= mod:get_skin_name(other_data, slot_name, item) then
       is_changed[slot_name] = true
     end
   end
@@ -172,14 +172,14 @@ end
 local function has_new_skin(slot_name, previous_data)
   local item = Actions.get_item(slot_name)
 
-  return item ~= nil and get_data().weapon_skins[item.name] ~= previous_data.weapon_skins[item.name]
+  return item ~= nil and mod:get_skin_name(get_data(), slot_name, item) ~= mod:get_skin_name(previous_data, slot_name, item)
 end
 
 local function refresh_character(slot_name, previous_data)
   local slot_data = get_data()[slot_name]
 
   if mod.material_only_slots[slot_name] and not has_new_skin(slot_name, previous_data) and not has_removed_values(previous_data[slot_name], slot_data) then
-    -- the weapon doesn't have to be equipped again
+    -- the item doesn't have to be equipped again
     for _, unit in ipairs(mod:get_slot_units(slot_name)) do
       mod.apply_custom_material_override(unit, slot_data)
     end
@@ -402,14 +402,7 @@ Actions.get_material = cached(function(slot_name, part_name)
     return mod:custom_preset_slot_to_material(get_data()[slot_name])
   end
 
-  local part_data = get_part_data(slot_name, part_name)
-  local material = mod:merge_materials(part_data and part_data.material_overrides)
-
-  if part_data and part_data.material_data then
-    material = table.merge_recursive(mod:custom_preset_slot_to_material(part_data.material_data), material)
-  end
-
-  return material
+  return mod:get_attachment_material(get_part_data(slot_name, part_name) or {})
 end)
 
 -- the element used by the item or one of its parts, nil if it has its original look
@@ -495,6 +488,10 @@ local function set_part_element(part_data, group, name)
 
   part_data.material_overrides = names
 
+  if group == "color" then
+    part_data.area_colors = nil
+  end
+
   -- only used by the presets imported from the old text files
   local material_data = part_data.material_data
 
@@ -562,10 +559,134 @@ Actions.clear_elements = function(slot_name, part_name, groups)
   end)
 end
 
+-- true if one of the units of an item has the area
+local function has_area(item, area, is_only_unit)
+  if item.base_unit and item.base_unit ~= "" and Catalog.has_area(item.base_unit, area) then
+    return true
+  end
+
+  for _, attachment in pairs(not is_only_unit and type(item.attachments) == "table" and item.attachments or {}) do
+    local attached_item = type(attachment.item) == "string" and attachment.item ~= "" and MasterItems.get_item(attachment.item)
+
+    if attached_item and has_area(attached_item, area) then
+      return true
+    end
+  end
+
+  return false
+end
+
+-- The areas (Catalog.AREAS) that can be seen on a part, or on all the parts together for the whole item. The weapons and
+-- companions don't have any: their paint is the only thing that has a color.
+Actions.get_areas = cached(function(slot_name, part_name)
+  local areas = {}
+  local item = Actions.get_item(slot_name)
+
+  for _, area in ipairs(Catalog.AREAS) do
+    for _, part in ipairs(Actions.get_parts(slot_name)) do
+      local is_included = part_name == WHOLE_ITEM and Actions.is_part_visible(slot_name, part.item_name) or part_name == part.item_name
+      local part_item = is_included and MasterItems.get_item(part.item_name)
+
+      if part_item and has_area(part_item, area, part.item_name == item.name) then
+        areas[#areas + 1] = area
+
+        break
+      end
+    end
+  end
+
+  return areas
+end)
+
+-- texture that the player has chosen for an area, nil if it has its original color
+Actions.get_area_color = cached(function(slot_name, part_name, area_key)
+  local texture = Actions.get_material(slot_name, part_name).texture_overrides[area_key]
+
+  return texture and texture.resource
+end)
+
+-- Names of the items (name -> true) that change when a part is painted, with everything that's attached to them.
+-- area_key: nil for all the areas
+Actions.get_painted_items = cached(function(slot_name, part_name, area_key)
+  local item = Actions.get_item(slot_name)
+  local names = {}
+
+  local function add(item_name, is_only_unit)
+    local painted_item = not names[item_name] and MasterItems.get_item(item_name)
+
+    if not painted_item then
+      return
+    end
+
+    names[item_name] = true
+
+    for _, attachment in pairs(not is_only_unit and type(painted_item.attachments) == "table" and painted_item.attachments or {}) do
+      if type(attachment.item) == "string" and attachment.item ~= "" then
+        add(attachment.item)
+      end
+    end
+  end
+
+  for _, part in ipairs(Actions.get_parts(slot_name)) do
+    -- the parts with their own color keep it when the whole item is painted
+    local is_painted = part_name == part.item_name or
+      part_name == WHOLE_ITEM and Actions.is_part_visible(slot_name, part.item_name) and not (area_key and Actions.get_area_color(slot_name, part.item_name, area_key))
+
+    if is_painted then
+      add(part.item_name, part.item_name == item.name)
+
+      -- the main unit of the item was replaced, but it still has the name of the item
+      if part.original_name == item.name then
+        names[item.name] = true
+      end
+    end
+  end
+
+  return names
+end)
+
+-- Paints a single area, the other ones keep their color. texture: nil to go back to the original one
+Actions.set_area_color = function(slot_name, part_name, area_key, texture)
+  change(function()
+    if part_name == WHOLE_ITEM then
+      local data = get_data()
+      local slot_data = data[slot_name] or {}
+      local textures = slot_data.textures or {}
+
+      textures[area_key] = texture
+
+      -- an empty slot isn't customized
+      slot_data.textures = next(textures) and textures or nil
+      data[slot_name] = slot_data
+
+      return
+    end
+
+    local part_data = make_part_data(slot_name, part_name)
+
+    if part_data then
+      local texture_overrides = mod:get_attachment_material(part_data).texture_overrides
+      local area_colors = {}
+
+      -- the part can have a color for all of its areas
+      for _, key in ipairs(Catalog.GROUP_KEYS.color) do
+        area_colors[key] = texture_overrides[key] and texture_overrides[key].resource
+      end
+
+      area_colors[area_key] = texture
+
+      set_part_element(part_data, "color", nil)
+
+      part_data.area_colors = next(area_colors) and area_colors or nil
+    end
+  end)
+end
+
 Actions.is_part_painted = function(slot_name, part_name)
   local part_data = get_part_data(slot_name, part_name)
 
-  return part_data ~= nil and (#(part_data.material_overrides or {}) > 0 or part_data.material_data ~= nil and next(part_data.material_data) ~= nil)
+  return part_data ~= nil and
+    (#(part_data.material_overrides or {}) > 0 or next(part_data.area_colors or {}) ~= nil or next(part_data.material_data or {}) ~= nil)
 end
 
 Actions.is_part_visible = function(slot_name, part_name)
@@ -717,7 +838,7 @@ local function wear_outfit(slot_name, outfit)
   update_fit(slot_name, gear_data)
 end
 
--- Wears a whole outfit, or uses a skin for a weapon.
+-- Wears a whole outfit, or uses a skin for a weapon or for the companion.
 -- id: name of the outfit or of the skin, ORIGINAL to go back to the item that is really equipped
 Actions.wear = function(slot_name, id)
   local item = Actions.get_item(slot_name)
@@ -742,8 +863,8 @@ Actions.wear = function(slot_name, id)
 
     data[slot_name] = look.slot_data or {}
 
-    if mod:is_weapon_slot(slot_name) then
-      data.weapon_skins[item.name] = id ~= ORIGINAL and id or nil
+    if mod:has_skins(slot_name) then
+      mod:set_skin_name(slot_name, item, id ~= ORIGINAL and id or nil)
 
       return
     end
@@ -758,9 +879,9 @@ end
 
 -- What is worn in a slot: the id used by Actions.wear, nil if it's a mix of several outfits.
 Actions.get_worn = cached(function(slot_name)
-  if mod:is_weapon_slot(slot_name) then
+  if mod:has_skins(slot_name) then
     local item = Actions.get_item(slot_name)
-    local skin = item and mod:get_weapon_skin(item)
+    local skin = item and mod:get_skin(slot_name, item)
 
     return skin and skin.name or ORIGINAL
   end
@@ -880,7 +1001,7 @@ Actions.is_slot_changed = cached(function(slot_name)
     return true
   end
 
-  if mod:is_weapon_slot(slot_name) and Actions.get_worn(slot_name) ~= ORIGINAL then
+  if mod:has_skins(slot_name) and Actions.get_worn(slot_name) ~= ORIGINAL then
     return true
   end
 
@@ -918,8 +1039,8 @@ Actions.reset_slot = function(slot_name)
       data.gear_customization_data[item.name] = nil
     end
 
-    if item and mod:is_weapon_slot(slot_name) then
-      data.weapon_skins[item.name] = nil
+    if item and mod:has_skins(slot_name) then
+      mod:set_skin_name(slot_name, item, nil)
     end
   end)
 end

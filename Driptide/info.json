@@ -1,7 +1,7 @@
 {
   "name": "Driptide",
-  "description": "Customize outfits, individual pieces and weapon skins on your screen. Save and switch looks for each character.",
-  "version": "0.17.1",
+  "description": "Customize outfits, individual pieces, weapon skins and companions on your screen. Save and switch looks for each character.",
+  "version": "0.19.1",
   "dependencies": {
     "required": [],
     "self_after": ["weapon_customization"],

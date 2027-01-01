@@ -20,6 +20,16 @@ local WORLD_LAYER = 2
 
 local COMPANION_SLOT = "slot_companion_gear_full"
 
+-- What is going to be painted blinks between a bright and a dark color, one of them is always different from its own color.
+-- The first color of each list that's in the files of the game is used.
+local HIGHLIGHT_COLORS =
+{
+  { "content/textures/colors/debug_yellow_01", "content/textures/colors/1_colour_white_01" },
+  { "content/textures/colors/1_colour_black_03", "content/textures/colors/1_colour_black_01" },
+}
+-- seconds: nothing happens when the cursor only goes over a button
+local HIGHLIGHT_DELAY, HIGHLIGHT_STEP = 0.15, 0.3
+
 -- Some body parts have to be made again to have the look of the new gear. It's done after the gear, the masks of the
 -- previous one would be used otherwise.
 local BODY_SLOTS =
@@ -28,12 +38,23 @@ local BODY_SLOTS =
   slot_gear_lowerbody = { "slot_body_legs" },
 }
 
+-- texture that can be used now, nil while it's being loaded
+local function get_highlight_texture(step)
+  for _, texture in ipairs(HIGHLIGHT_COLORS[step]) do
+    if mod:load_package(texture) then
+      return mod:is_package_loaded(texture) and texture or nil
+    end
+  end
+end
+
 Preview.init = function(self, view, profile)
   self._view = view
   self._profile = profile
   self._events = {}
   self._slot_cameras = {}
   self._changed_slots = {}
+  -- the ones that still have the colors of the highlight
+  self._restored_slots = {}
   self._shift = 0
   self._rotation = 0
   self._zoom = 0
@@ -68,6 +89,11 @@ Preview.init = function(self, view, profile)
   self._world_spawner = UIWorldSpawner:new(WORLD_NAME, WORLD_LAYER, WardrobeSettings.timer_name, view.view_name)
 
   self._world_spawner:spawn_level(WardrobeSettings.level_name)
+
+  -- ready when they are needed
+  for step = 1, #HIGHLIGHT_COLORS do
+    get_highlight_texture(step)
+  end
 end
 
 Preview._register_event = function(self, event_name, func)
@@ -284,7 +310,7 @@ Preview._update_changed_slots = function(self)
   local profile_spawner = self._profile_spawner
   local spawn_data = profile_spawner and profile_spawner._character_spawn_data
 
-  if not next(self._changed_slots) or not spawn_data or profile_spawner:loading() then
+  if not (next(self._changed_slots) or next(self._restored_slots)) or not spawn_data or profile_spawner:loading() then
     return
   end
 
@@ -310,10 +336,75 @@ Preview._update_changed_slots = function(self)
     end
   end
 
+  -- their look didn't change, the body can stay the same
+  for slot_name, _ in pairs(self._restored_slots) do
+    if not self._is_companion_shown then
+      changed_items[slot_name] = loadout[slot_name]
+    end
+  end
+
   self._changed_slots = next_slots
+  self._restored_slots = {}
 
   if next(changed_items) then
     profile_spawner:_change_slot_items(changed_items, loadout, ProfileUtils.generate_visual_loadout(loadout), spawn_data.equipped_items)
+  end
+end
+
+-- Shows what is going to be painted. highlight: nil when there's nothing to show, or a table with
+-- id, slot_name, item_names (name -> true), texture_slots (list)
+Preview.set_highlight = function(self, highlight)
+  local previous = self._highlight
+
+  if (highlight and highlight.id) == (previous and previous.id) then
+    return
+  end
+
+  -- the units don't know which colors they had, they are made again
+  if previous and previous.step then
+    self._restored_slots[previous.slot_name] = true
+  end
+
+  self._highlight = highlight
+end
+
+local function update_highlight(self, dt)
+  local highlight = self._highlight
+
+  if not highlight then
+    return
+  end
+
+  highlight.time = (highlight.time or 0) + dt
+
+  -- the units with the latest look have to be there first
+  if highlight.time < HIGHLIGHT_DELAY or next(self._changed_slots) or next(self._restored_slots) or not self:is_spawned() then
+    return
+  end
+
+  local step = math.floor((highlight.time - HIGHLIGHT_DELAY) / HIGHLIGHT_STEP) % #HIGHLIGHT_COLORS + 1
+  local texture = step ~= highlight.step and get_highlight_texture(step)
+
+  if not texture then
+    return
+  end
+
+  local slots = self._profile_spawner._character_spawn_data.slots
+  local slot = slots[highlight.slot_name]
+
+  -- head gear is a face attachment for most of the classes
+  if highlight.slot_name == "slot_gear_head" and not (slot and slot.equipped) then
+    slot = slots.slot_body_face
+  end
+
+  highlight.step = step
+
+  for unit, item_name in pairs(slot and slot.item_name_by_unit_3p or {}) do
+    if highlight.item_names[item_name] and Unit.alive(unit) then
+      for _, texture_slot in ipairs(highlight.texture_slots) do
+        Unit.set_texture_for_materials(unit, texture_slot, texture, false)
+      end
+    end
   end
 end
 
@@ -329,6 +420,15 @@ Preview.update = function(self, dt, t, input_service)
   if self._profile_spawner then
     self:_update_changed_slots()
     self._profile_spawner:update(dt, t, input_service)
+
+    -- the editor can still be used if it doesn't work
+    local success, message = pcall(update_highlight, self, dt)
+
+    if not success and not self._has_highlight_failed then
+      self._has_highlight_failed = true
+
+      mod:info("The painted parts can't be shown: %s", tostring(message))
+    end
   end
 
   self._world_spawner:update(dt, t)

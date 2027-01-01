@@ -162,17 +162,29 @@ local function get_slot_override(slot_name)
   end
 end
 
-local function get_attachment_override(attachment_data)
-  if attachment_data.is_visible == false then
-    return nil
-  end
-
+-- everything that was changed on an attachment
+mod.get_attachment_material = function(self, attachment_data)
   local material = mod:merge_materials(attachment_data.material_overrides)
 
   -- only used by the presets imported from the old text files
   if attachment_data.material_data then
     material = table.merge_recursive(mod:custom_preset_slot_to_material(attachment_data.material_data), material)
   end
+
+  -- the areas that have their own color
+  for texture_slot, texture in pairs(attachment_data.area_colors or {}) do
+    material.texture_overrides[texture_slot] = { resource = texture }
+  end
+
+  return material
+end
+
+local function get_attachment_override(attachment_data)
+  if attachment_data.is_visible == false then
+    return nil
+  end
+
+  local material = mod:get_attachment_material(attachment_data)
 
   if next(material.property_overrides) or next(material.texture_overrides) then
     return mod:create_override_item(material)
@@ -203,23 +215,27 @@ local function refresh_look(slot_name)
   end
 end
 
--- is_menu: the menus load what they need by themselves
-local function make_custom_weapon(slot_name, item, is_menu)
-  local skin = mod:get_weapon_skin(item)
+-- Item with the skin chosen by the player. Until it's loaded the item keeps its own look, the game can't use something that
+-- isn't in memory.
+-- is_loaded_later: the game loads everything that the returned item needs before using it
+local function get_skinned_item(slot_name, item, is_loaded_later)
+  local skin = mod:get_skin(slot_name, item)
 
-  if skin then
-    local skinned_item = mod:make_skinned_weapon(item, skin)
-
-    if is_menu or mod:is_item_loaded(skinned_item) then
-      item = skinned_item
-    else
-      mod:load_item_packages(skinned_item, function()
-        refresh_look(slot_name)
-      end)
-    end
+  if not skin then
+    return item
   end
 
-  return make_material_only_item(slot_name, item)
+  local skinned_item = mod:make_skinned_item(item, skin)
+
+  if is_loaded_later or mod:is_item_loaded(skinned_item) then
+    return skinned_item
+  end
+
+  mod:load_item_packages(skinned_item, function()
+    refresh_look(slot_name)
+  end)
+
+  return item
 end
 
 -- true if the item has its own unit, the others are only a skeleton for their attachments
@@ -810,17 +826,15 @@ local function make_custom_face(item, loadout)
 end
 
 -- returns a customized copy of the item, or the item itself if there's nothing to change
-mod.make_custom_item = function(self, slot_name, item, loadout, is_menu)
+mod.make_custom_item = function(self, slot_name, item, loadout, is_loaded_later)
   if not item then
     return nil
   end
 
   if slot_name == "slot_body_face" then
     return make_custom_face(item, loadout)
-  elseif mod:is_weapon_slot(slot_name) then
-    return make_custom_weapon(slot_name, item, is_menu)
   elseif mod.material_only_slots[slot_name] then
-    return make_material_only_item(slot_name, item)
+    return make_material_only_item(slot_name, get_skinned_item(slot_name, item, is_loaded_later))
   elseif table.array_contains(mod.customizable_slots, slot_name) then
     return make_custom_gear(slot_name, item)
   end
@@ -829,8 +843,8 @@ mod.make_custom_item = function(self, slot_name, item, loadout, is_menu)
 end
 
 -- an error in the customization shouldn't crash the game, use the original item instead
-mod.get_custom_item = function(self, slot_name, item, loadout, is_menu)
-  local success, custom_item = mod:pcall(mod.make_custom_item, mod, slot_name, item, loadout, is_menu)
+mod.get_custom_item = function(self, slot_name, item, loadout, is_loaded_later)
+  local success, custom_item = mod:pcall(mod.make_custom_item, mod, slot_name, item, loadout, is_loaded_later)
 
   return success and custom_item or item
 end
@@ -869,12 +883,12 @@ mod.is_body_slot_shown = function(self, body_slot_name, gear_item)
 end
 
 -- customizes the items used by the menus, returns the body slots that were added
-mod.customize_visual_loadout = function(self, visual_loadout, loadout)
+mod.customize_visual_loadout = function(self, visual_loadout, loadout, is_loaded_later)
   local custom_items = {}
   local added_slots = {}
 
   for slot_name, item in pairs(visual_loadout) do
-    custom_items[slot_name] = mod:get_custom_item(slot_name, item, loadout, true)
+    custom_items[slot_name] = mod:get_custom_item(slot_name, item, loadout, is_loaded_later)
   end
 
   for slot_name, item in pairs(custom_items) do

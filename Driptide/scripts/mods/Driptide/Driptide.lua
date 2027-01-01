@@ -93,6 +93,11 @@ mod.save_material_override_to_selected_slot = function(self, material_name)
 
           material_overrides[#material_overrides + 1] = material_name
           attach_data.material_overrides = material_overrides
+
+          -- the colors of its areas would hide a new color
+          if table.array_contains(mod.color_materials, material_name) then
+            attach_data.area_colors = nil
+          end
         end
       end
     else
@@ -193,6 +198,20 @@ local function renew_masked_body_slots(visual_loadout_extension, gear_slot_name,
       visual_loadout_extension:_unequip_item_from_slot(body_slot_name, false, FixedFrame.get_latest_fixed_frame(), false)
       visual_loadout_extension:_equip_item_to_slot(body_item, body_slot_name, FixedFrame.get_latest_fixed_time(), nil, false)
     end
+  end
+end
+
+-- The outline of the dog is only applied to what it wears when it appears.
+local function renew_companion_outline(companion_unit)
+  if not (companion_unit and Managers.state.extension:has_system("outline_system") and ScriptUnit.has_extension(companion_unit, "outline_system")) then
+    return
+  end
+
+  local outline_system = Managers.state.extension:system("outline_system")
+
+  if outline_system:has_outline(companion_unit, "owned_companion") then
+    outline_system:remove_outline(companion_unit, "owned_companion")
+    outline_system:add_outline(companion_unit, "owned_companion")
   end
 end
 
@@ -297,9 +316,9 @@ mod.refresh_slot = function(self, slot_name)
 
   if item and is_equipped(visual_loadout_extension, slot_name, item) then
     local is_weapon = mod:is_weapon_slot(slot_name)
-    local skin = is_weapon and mod:get_weapon_skin(item)
+    local skin = mod:get_skin(slot_name, item)
 
-    local promise = mod:load_item_packages(skin and mod:make_skinned_weapon(item, skin) or item, function()
+    local promise = mod:load_item_packages(skin and mod:make_skinned_item(item, skin) or item, function()
       refreshing_slots[slot_name] = nil
 
       -- the player might have been removed in the meantime
@@ -317,6 +336,10 @@ mod.refresh_slot = function(self, slot_name)
 
           PlayerUnitVisualLoadout.equip_item_to_slot(visual_loadout_extension._unit, item, slot_name, nil, FixedFrame.get_latest_fixed_time())
           renew_masked_body_slots(visual_loadout_extension, slot_name, previous_item)
+
+          if slot_name == "slot_companion_gear_full" then
+            renew_companion_outline(visual_loadout_extension._equipment[slot_name].unit_3p)
+          end
         end
       end
     end)
@@ -331,6 +354,10 @@ mod.refresh_all_gear_slots = function()
   mod:refresh_slot("slot_gear_upperbody")
   mod:refresh_slot("slot_gear_lowerbody")
   mod:refresh_slot("slot_gear_extra_cosmetic")
+
+  if mod:is_slot_available("slot_companion_gear_full") then
+    mod:refresh_slot("slot_companion_gear_full")
+  end
 
   local player = Managers.player:local_player_safe(1)
 
@@ -348,9 +375,10 @@ mod.set_slots_data = function(self, data)
   mod:save_current_loadout()
   mod:refresh_all_gear_slots()
 
-  for slot_name, _ in pairs(mod.material_only_slots) do
+  -- the companion was already refreshed with the gear
+  for _, slot_name in ipairs({ "slot_primary", "slot_secondary" }) do
     local item = mod:get_slot_item(slot_name)
-    local has_new_skin = item and (previous_data.weapon_skins or {})[item.name] ~= mod.current_slots_data.weapon_skins[item.name]
+    local has_new_skin = item and mod:get_skin_name(previous_data, slot_name, item) ~= mod:get_skin_name(mod.current_slots_data, slot_name, item)
 
     if has_new_skin or next(previous_data[slot_name] or {}) or next(mod.current_slots_data[slot_name]) then
       mod:refresh_slot(slot_name)
@@ -374,10 +402,10 @@ mod.reset_slot = function(self, slot_name)
     end
   end
 
-  local item = mod:is_weapon_slot(slot_name) and mod:get_slot_item(slot_name)
+  local item = mod:has_skins(slot_name) and mod:get_slot_item(slot_name)
 
-  if item and mod.current_slots_data.weapon_skins[item.name] then
-    mod.current_slots_data.weapon_skins[item.name] = nil
+  if item and mod:get_skin_name(mod.current_slots_data, slot_name, item) then
+    mod:set_skin_name(slot_name, item, nil)
     was_customized = true
   end
 
@@ -424,7 +452,7 @@ mod.on_all_mods_loaded = function()
   end
 
   mod:reset_editor_nav_combos()
-  mod.current_version = "0.17.1"
+  mod.current_version = "0.19.1"
   mod:parse_changelogs()
 
   -- wait for the game to load its items
@@ -640,6 +668,7 @@ mod:io_dofile("Driptide/scripts/mods/Driptide/hooks")
 mod:io_dofile("Driptide/scripts/mods/Driptide/data")
 mod:io_dofile("Driptide/scripts/mods/Driptide/outfits")
 mod:io_dofile("Driptide/scripts/mods/Driptide/weapon_skins")
+mod:io_dofile("Driptide/scripts/mods/Driptide/companion_skins")
 mod:io_dofile("Driptide/scripts/mods/Driptide/drip_editor")
 mod:io_dofile("Driptide/scripts/mods/Driptide/drip_editor_utils")
 mod:io_dofile("Driptide/scripts/mods/Driptide/gear_customization")

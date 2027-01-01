@@ -1,5 +1,6 @@
-DRIPTIDE   /   0.17.1 BETA
-A local wardrobe and weapon skin editor for Warhammer 40,000: Darktide
+DRIPTIDE   /   0.19.1 BETA
+A local wardrobe, weapon and companion skin editor for
+Warhammer 40,000: Darktide
 -----------------------------------------------------------------------
 
 GET STARTED
@@ -9,7 +10,14 @@ The editor has no default key. Drag the preview to turn and scroll to zoom.
 
 Select an outfit slot on the left. Browse Outfits or open Single Pieces to
 mix compatible parts. For weapons, pick Primary Weapon or Secondary Weapon
-and open Skins. Name a favorite under Saved Looks > Save Current Look.
+and open Skins. With an Arbitrator or a Skitarius, pick Companion to change
+the look of the dog or of the Servo-Skull.
+
+Colors paints a whole item, one of its pieces, or a single area of a piece,
+like the shirt under a coat. Point at a piece or an area and it lights up on
+your character. Only the areas that the game can color are listed.
+
+Name a favorite under Saved Looks > Save Current Look.
 Use Wear to bring it back. Reset Everything keeps your saved looks.
 
 WHAT CHANGES
@@ -17,8 +25,12 @@ Driptide changes how your own gear looks on your client. Other players
 should see your regular equipment. The catalog can include unowned Aquila
 store, DLC, penance and event appearances where the game has compatible
 assets available. It does not grant ownership, add items to your account,
-complete penances or change weapon stats. The download contains scripts
-and metadata. It does not include game models, textures or audio.
+complete penances or change weapon stats. Companion skins include paid
+and Deluxe Edition variants for the same companion model. To try one,
+choose Companion > Skins. Outfits for other classes can appear when they
+share your body type. This does not grant access to a playable class.
+Missing resources and incompatible models can still limit what appears.
+The download contains scripts and metadata only.
 
 This is an unofficial beta. Public use of unowned premium appearances has
 not been cleared by Fatshark. Review the modding policy before using it.
@@ -36,7 +48,7 @@ before installing. Driptide runs independently of the original mod.
 
 INSTALL WITH VORTEX
 1. In Games, manage Darktide. Make sure the Darktide extension is enabled.
-2. In Mods, choose Install From File and select Driptide-0.17.1.zip, or use
+2. In Mods, choose Install From File and select Driptide-0.19.1.zip, or use
    Mod Manager Download on the Driptide page if available.
 3. Enable the mod and click Deploy Mods. Check that Driptide is enabled
    under Load Order. If using Extended Weapon Customization, load it first.

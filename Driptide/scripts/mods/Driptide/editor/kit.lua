@@ -278,7 +278,8 @@ Kit.area = function(id, x, y, width, height, disabled)
   return false, hovered
 end
 
--- options: selected, disabled, size, align, color, layer, tooltip, quiet (no background until it's hovered)
+-- options: selected, disabled, size, align, color, layer, tooltip, quiet (no background until it's hovered), indent (free
+-- space on the left of the text)
 Kit.button = function(id, text, x, y, width, height, options)
   options = options or {}
 
@@ -293,8 +294,9 @@ Kit.button = function(id, text, x, y, width, height, options)
   end
 
   local padding = options.align == "left" and 14 or 6
+  local indent = options.indent or 0
 
-  Kit.text(text, x + padding, y, width - 2 * padding, height, layer + 2, options.size or 20, { align = options.align or "center", color = text_color })
+  Kit.text(text, x + padding + indent, y, width - 2 * padding - indent, height, layer + 2, options.size or 20, { align = options.align or "center", color = text_color })
 
   if hovered and options.tooltip then
     Kit.tooltip(options.tooltip)

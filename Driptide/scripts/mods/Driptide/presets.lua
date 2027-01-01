@@ -17,6 +17,8 @@ mod.default_slot_data = function()
     slot_companion_gear_full = {},
     -- name of the weapon -> name of its skin
     weapon_skins = {},
+    -- the same for the dog and the servo skull
+    companion_skins = {},
     gear_customization_data = {},
     body_customization_data = {},
   }
@@ -44,12 +46,24 @@ mod.load_preset_packages = function(self, preset)
         if att_data.is_extra then
           mod:load_item_packages(MasterItems.get_item(att_item_name))
         end
+
+        for _, texture in pairs(att_data.area_colors or {}) do
+          mod:load_package(texture)
+        end
       end
     end
   end
 
   for _, skin_name in pairs(preset.weapon_skins or {}) do
     mod:load_item_packages(MasterItems.get_item(skin_name))
+  end
+
+  for companion_name, skin_name in pairs(preset.companion_skins or {}) do
+    local companion, skin = MasterItems.get_item(companion_name), MasterItems.get_item(skin_name)
+
+    if companion and skin then
+      mod:load_item_packages(mod:make_skinned_companion(companion, skin))
+    end
   end
 
   for _, slot_name in ipairs(mod.all_slots) do

@@ -374,9 +374,9 @@ local function get_packages(item)
   return ItemPackage.compile_item_instance_dependencies(item, MasterItems.get_cached(), nil, nil)
 end
 
--- false if something that a skin adds to a weapon isn't in the files of the game
-local function is_skin_available(weapon, skin, own_packages)
-  for package_name, _ in pairs(get_packages(mod:make_skinned_weapon(weapon, skin))) do
+-- false if something that a skin adds to an item isn't in the files of the game
+local function is_skin_available(item, skin, own_packages)
+  for package_name, _ in pairs(get_packages(mod:make_skinned_item(item, skin))) do
     if not (own_packages[package_name] or Managers.package:package_is_known(package_name) or Application.can_get_resource("package", package_name)) then
       return false
     end
@@ -448,6 +448,42 @@ Pieces.get_skins = function(weapon)
       if a.is_standard ~= b.is_standard then
         return a.is_standard
       elseif a.name ~= b.name then
+        return a.name < b.name
+      end
+
+      return a.id < b.id
+    end)
+
+    return choices
+  end)
+end
+
+-- The same with the skins of a companion: the dog of the Arbitrator, the servo skull of the Skitarius.
+-- companion: item of the player
+Pieces.get_companion_skins = function(companion)
+  return get_list("companion " .. companion.name, function()
+    local choices = {}
+    local own_packages = get_packages(companion)
+
+    for _, skin in ipairs(mod:get_listed_companion_skins(companion)) do
+      local ok, available = pcall(is_skin_available, companion, skin, own_packages)
+
+      if ok and available then
+        local name = Pieces.get_item_name(skin)
+        local source_label = Pieces.get_source_label(skin)
+
+        choices[#choices + 1] =
+        {
+          id = skin.name,
+          name = name,
+          description = source_label,
+          search = Catalog.get_search_text(table.concat({ name, source_label or "", source_keywords(skin), mod:shorten_item_name(skin.name) }, " ")),
+        }
+      end
+    end
+
+    table.sort(choices, function(a, b)
+      if a.name ~= b.name then
         return a.name < b.name
       end
 

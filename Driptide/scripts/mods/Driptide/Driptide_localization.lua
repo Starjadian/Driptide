@@ -5,7 +5,7 @@ return {
   },
   mod_description =
   {
-    en = "Customize outfits, individual pieces and weapon skins on your screen. Save and switch looks for each character.",
+    en = "Customize outfits, individual pieces, weapon skins and companions on your screen. Save and switch looks for each character.",
   },
   save_current_preset =
   {
@@ -122,6 +122,34 @@ return {
   editor_paint =
   {
     en = "Paint:",
+  },
+  editor_area =
+  {
+    en = "Area:",
+  },
+  editor_all_areas =
+  {
+    en = "All",
+  },
+  editor_area_cloth =
+  {
+    en = "Cloth",
+  },
+  editor_area_cloth_1 =
+  {
+    en = "Cloth 1",
+  },
+  editor_area_cloth_2 =
+  {
+    en = "Cloth 2",
+  },
+  editor_area_armor =
+  {
+    en = "Armor",
+  },
+  editor_area_tooltip =
+  {
+    en = "Only paints what lights up on your character",
   },
   editor_whole_item =
   {
@@ -374,6 +402,14 @@ return {
   editor_skins_hint =
   {
     en = "Local appearance only. Skins match the selected weapon.",
+  },
+  editor_dog_skins_hint =
+  {
+    en = "Local appearance only. Your dog keeps its own fur.",
+  },
+  editor_servo_skull_skins_hint =
+  {
+    en = "Local appearance only. Purgator and Medicae Servo-Skulls keep their own look.",
   },
   editor_standard_look =
   {

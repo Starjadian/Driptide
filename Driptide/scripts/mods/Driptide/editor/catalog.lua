@@ -1,6 +1,7 @@
 local mod = get_mod("Driptide")
 
 local Palette = mod:io_dofile("Driptide/scripts/mods/Driptide/editor/palette")
+local AREAS_BY_CODE = mod:io_dofile("Driptide/scripts/mods/Driptide/editor/areas")
 
 -- Everything that can be chosen in the editor, with readable names and sorted in groups. Only one element of a group is
 -- used at the same time. Elements added by an update of the game are listed too, even if they can't be recognized.
@@ -31,6 +32,34 @@ local GROUP_KEYS =
 }
 
 Catalog.GROUP_KEYS = GROUP_KEYS
+
+-- the areas of the gear that have their own color. key: the texture used by the game, code: in the file areas.lua
+Catalog.AREAS =
+{
+  { key = "mat1_gradient", code = "1", is_cloth = true },
+  { key = "mat2_gradient", code = "2", is_cloth = true },
+  { key = "color_gradient", code = "a" },
+}
+
+local area_codes = nil
+
+-- true if a unit has a visible area
+Catalog.has_area = function(unit_name, area)
+  if not area_codes then
+    area_codes = {}
+
+    for codes, names in pairs(AREAS_BY_CODE) do
+      for name in string.gmatch(names, "%S+") do
+        area_codes[name] = codes
+      end
+    end
+  end
+
+  -- a few of the units have the same name, their folder is listed too
+  local codes = area_codes[mod:shorten_item_name(unit_name)] or area_codes[string.match(unit_name, "([^/]+/[^/]+)/[^/]+$")]
+
+  return not codes or string.find(codes, area.code, 1, true) ~= nil
+end
 
 -- when several elements are used the next ones have priority: the wear is chosen separately from the materials
 Catalog.GROUP_ORDER = { "other", "fabric", "metal", "color", "pattern", "pattern_trim", "dirt", "dirt_color", "scratches", "rust", "emblem", "emblem_paint", "emblem_metal", "emblem_color" }
@@ -380,7 +409,10 @@ local function get_values(group, material)
 end
 
 local function add_entry(group, entry)
-  entry.values = get_values(group, group ~= "hair" and mod.item_material_overrides[entry.name] or nil)
+  -- the other ones are only textures
+  local is_material = group ~= "hair" and group ~= "single_color"
+
+  entry.values = get_values(group, is_material and mod.item_material_overrides[entry.name] or nil)
   Catalog.entries[group][#Catalog.entries[group] + 1] = entry
   Catalog.by_name[group][entry.name] = entry
   entry.group = group
@@ -439,6 +471,42 @@ local function add_colors()
 
     return a.name < b.name
   end)
+end
+
+-- every color texture on its own, to paint a single area
+local function add_single_colors()
+  for _, color in ipairs(Catalog.entries.color) do
+    for _, value in ipairs(color.values) do
+      local name = value.texture and mod:shorten_item_name(value.texture)
+
+      if name and not Catalog.by_name.single_color[name] then
+        local label = string.gsub(name, "^%d_colou?r_", "")
+
+        label = string.gsub(label, "^[a-z]-_?color_", "")
+
+        local entry = { name = name, label = get_readable_name(label), texture = value.texture }
+
+        make_tones(entry, { value.texture })
+
+        entry.sort_value = entry.sort_value + (#entry.tones[1] == 1 and 0 or 100000)
+
+        add_entry("single_color", entry)
+      end
+    end
+  end
+
+  table.sort(Catalog.entries.single_color, function(a, b)
+    if a.sort_value ~= b.sort_value then
+      return a.sort_value < b.sort_value
+    end
+
+    return a.name < b.name
+  end)
+end
+
+-- texture: nil for the original color
+Catalog.get_single_color = function(texture)
+  return texture and Catalog.by_name.single_color[mod:shorten_item_name(texture)]
 end
 
 local function add_hair_colors()
@@ -604,10 +672,13 @@ Catalog.update = function()
       Catalog.by_name[group] = {}
     end
 
-    Catalog.entries.hair = {}
-    Catalog.by_name.hair = {}
+    for _, group in ipairs({ "single_color", "hair" }) do
+      Catalog.entries[group] = {}
+      Catalog.by_name[group] = {}
+    end
 
     add_colors()
+    add_single_colors()
     add_hair_colors()
     add_materials()
     add_patterns()

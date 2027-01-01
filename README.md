@@ -2,9 +2,15 @@
 
 # Driptide
 
-A client-side wardrobe and weapon skin editor for **Warhammer 40,000: Darktide**. Mix individual outfit pieces, change colors and materials, try compatible weapon skins, and save looks for each character.
+Driptide is a client-side cosmetics mod for **Warhammer 40,000: Darktide**. Mix outfit pieces, recolor individual areas, change materials, and choose weapon and companion skins. Save different looks for each character.
 
-**[Download Driptide 0.17.1](https://github.com/Starjadian/Driptide/releases/download/v0.17.1/Driptide-0.17.1.zip)** · [Screenshots](#screenshots) · [Release notes](https://github.com/Starjadian/Driptide/releases/tag/v0.17.1) · [Installation and troubleshooting](Driptide/README.txt) · [License](LICENSE)
+**[Download Driptide 0.19.1](https://github.com/Starjadian/Driptide/releases/download/v0.19.1/Driptide-0.19.1.zip)** · [Screenshots](#screenshots) · [Release notes](https://github.com/Starjadian/Driptide/releases/tag/v0.19.1) · [Installation and troubleshooting](Driptide/README.txt) · [License](LICENSE)
+
+## What’s new in 0.19.1
+
+Paint the shirt under a coat without changing the coat. Open **Colors**, choose a piece, and hover over an **Area** to see exactly what will change. About 600 pieces support multiple color areas.
+
+Open **Companion → Skins** to customize your Cyber-Mastiff or Servo-Skull. This release also adds compatible outfits from other classes and restores missing weapon finishes. [Read the full changelog](CHANGELOG.md).
 
 ## What other players see
 
@@ -24,11 +30,13 @@ Select any image to see it at full size.
 
 ## Install
 
+**Updating from an earlier version?** Close Darktide and back up `%APPDATA%\Fatshark\Darktide\Driptide\`. Replace the old mod in Vortex and deploy, or replace the `mods/Driptide` folder manually. Keep a single `Driptide` entry in your load order.
+
 1. Set up [Darktide Mod Loader](https://www.nexusmods.com/warhammer40kdarktide/mods/19) and [Darktide Mod Framework](https://www.nexusmods.com/warhammer40kdarktide/mods/8). Apply the loader patch.
 2. Disable For the Drip and its dependent add-ons. Download the **player ZIP** linked above.
 3. Choose one installation method below. If you use Extended Weapon Customization, load it before Driptide.
 
-**Vortex** — Manage Darktide, choose **Mods → Install From File**, select `Driptide-0.17.1.zip`, enable it, deploy and check **Load Order**.
+**Vortex** — Manage Darktide, choose **Mods → Install From File**, select `Driptide-0.19.1.zip`, enable it, deploy and check **Load Order**.
 
 **Manual** — Extract the `Driptide` folder into the game's `mods` folder. Check that `mods/Driptide/Driptide.mod` exists. Add `Driptide` on its own line to `mods/mod_load_order.txt`.
 
@@ -49,7 +57,7 @@ Looks are stored in `%APPDATA%\Fatshark\Darktide\Driptide\`. Back up this folder
 
 ## Testing and known issues
 
-Lua syntax, simulated module loading, outfit and weapon skin changes, and preset round trips passed local checks. The author tested this build in Darktide. Vortex installation is still unverified. Some gear combinations can clip, and other weapon mods can interfere with melee skin refreshes.
+Version 0.19.1 passed Lua syntax checks and simulated tests for startup, outfit changes, companion and weapon skins, area colors, and saved looks. In-game and Vortex testing for this build is still unconfirmed. Some gear combinations can clip, and other weapon mods can interfere with melee skin refreshes.
 
 ## Credits
 
