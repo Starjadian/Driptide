@@ -87,7 +87,7 @@ mod.filter_masks = function(self, input, default_mask, ...)
   local masks = {}
 
   for k,v in pairs(input) do
-    if (not string.match(k, "debug")) and k ~= default_mask and string.starts_with_any(k, ...) then
+    if k ~= default_mask and string.starts_with_any(k, ...) then
       table.insert(masks, k)
     end
   end
@@ -103,7 +103,7 @@ local function get_names(category)
   local names = {}
 
   for name, item in pairs(mod:get_override_category(category)) do
-    if (not string.match(name, "debug")) and mod:is_override_available(item) then
+    if mod:is_override_available(item) then
       names[#names + 1] = name
     end
   end
@@ -116,7 +116,7 @@ end
 local function add_available_colors(category)
   for _, item in pairs(mod:get_override_category(category)) do
     if mod:is_override_available(item) then
-      for _, data in pairs(item.texture_material_overrides) do
+      for _, data in pairs(item.texture_material_overrides or {}) do
         local index = mod:shorten_item_name(data.texture)
 
         if index ~= "" and not mod.available_colors_textures[index] then

@@ -17,6 +17,8 @@ mod.default_slot_data = function()
     slot_companion_gear_full = {},
     -- name of the weapon -> name of its skin
     weapon_skins = {},
+    -- the same for its trinket, mod.NO_TRINKET if there shouldn't be one
+    weapon_trinkets = {},
     -- the same for the dog and the servo skull
     companion_skins = {},
     gear_customization_data = {},
@@ -56,6 +58,10 @@ mod.load_preset_packages = function(self, preset)
 
   for _, skin_name in pairs(preset.weapon_skins or {}) do
     mod:load_item_packages(MasterItems.get_item(skin_name))
+  end
+
+  for _, trinket_name in pairs(preset.weapon_trinkets or {}) do
+    mod:load_item_packages(trinket_name ~= mod.NO_TRINKET and MasterItems.get_item(trinket_name) or nil)
   end
 
   for companion_name, skin_name in pairs(preset.companion_skins or {}) do

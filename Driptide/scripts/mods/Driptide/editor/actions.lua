@@ -132,7 +132,7 @@ local function get_changed_slots(data, other_data)
   for _, slot_name in ipairs(SKIN_SLOTS) do
     local item = Actions.get_item(slot_name)
 
-    if item and mod:get_skin_name(data, slot_name, item) ~= mod:get_skin_name(other_data, slot_name, item) then
+    if item and not mod:is_same_style(slot_name, item, data, other_data) then
       is_changed[slot_name] = true
     end
   end
@@ -169,16 +169,16 @@ local function has_removed_values(previous_slot_data, slot_data)
   return false
 end
 
-local function has_new_skin(slot_name, previous_data)
+local function has_new_style(slot_name, previous_data)
   local item = Actions.get_item(slot_name)
 
-  return item ~= nil and mod:get_skin_name(get_data(), slot_name, item) ~= mod:get_skin_name(previous_data, slot_name, item)
+  return item ~= nil and not mod:is_same_style(slot_name, item, get_data(), previous_data)
 end
 
 local function refresh_character(slot_name, previous_data)
   local slot_data = get_data()[slot_name]
 
-  if mod.material_only_slots[slot_name] and not has_new_skin(slot_name, previous_data) and not has_removed_values(previous_data[slot_name], slot_data) then
+  if mod.material_only_slots[slot_name] and not has_new_style(slot_name, previous_data) and not has_removed_values(previous_data[slot_name], slot_data) then
     -- the item doesn't have to be equipped again
     for _, unit in ipairs(mod:get_slot_units(slot_name)) do
       mod.apply_custom_material_override(unit, slot_data)
@@ -915,6 +915,37 @@ Actions.get_worn = cached(function(slot_name)
   return outfit and #Pieces.get_wearable_pieces(outfit) == count and source or nil
 end)
 
+-- the weapon of the player, with the trinket that it really has
+local function get_own_weapon(slot_name)
+  local profile = mod:is_weapon_slot(slot_name) and mod:get_current_profile()
+
+  return profile and profile.loadout[slot_name] or nil
+end
+
+Actions.can_have_trinket = cached(function(slot_name)
+  local weapon = get_own_weapon(slot_name)
+
+  return weapon ~= nil and mod:can_have_trinket(weapon)
+end)
+
+-- what hangs from a weapon: the id used by Actions.set_trinket
+Actions.get_trinket = cached(function(slot_name)
+  local weapon = get_own_weapon(slot_name)
+
+  return weapon and mod:get_weapon_trinket(weapon) or ORIGINAL
+end)
+
+-- id: name of the trinket, mod.NO_TRINKET to remove it, ORIGINAL to go back to the one that the weapon really has
+Actions.set_trinket = function(slot_name, id)
+  local weapon = get_own_weapon(slot_name)
+
+  if weapon then
+    change(function()
+      mod:set_trinket_name(weapon, id ~= ORIGINAL and id or nil)
+    end)
+  end
+end
+
 -- mask_*, hide_*: the value of the original item is used until it's changed
 Actions.get_fit = cached(function(slot_name, field)
   local gear_data = get_gear_data(slot_name)
@@ -1001,7 +1032,7 @@ Actions.is_slot_changed = cached(function(slot_name)
     return true
   end
 
-  if mod:has_skins(slot_name) and Actions.get_worn(slot_name) ~= ORIGINAL then
+  if mod:has_skins(slot_name) and (Actions.get_worn(slot_name) ~= ORIGINAL or Actions.get_trinket(slot_name) ~= ORIGINAL) then
     return true
   end
 
@@ -1040,7 +1071,7 @@ Actions.reset_slot = function(slot_name)
     end
 
     if item and mod:has_skins(slot_name) then
-      mod:set_skin_name(slot_name, item, nil)
+      mod:reset_style(slot_name, item)
     end
   end)
 end

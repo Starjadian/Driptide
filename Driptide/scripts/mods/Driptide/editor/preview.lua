@@ -2,6 +2,8 @@ local mod = get_mod("Driptide")
 
 local Breeds = require("scripts/settings/breed/breeds")
 local ItemSlotSettings = require("scripts/settings/item/item_slot_settings")
+local Items = require("scripts/utilities/items")
+local MasterItems = require("scripts/backend/master_items")
 local ProfileUtils = require("scripts/utilities/profile_utils")
 local UIProfileSpawner = require("scripts/managers/ui/ui_profile_spawner")
 local UIWorldSpawner = require("scripts/managers/ui/ui_world_spawner")
@@ -19,6 +21,13 @@ local VIEWPORT_NAME = "Driptide_editor_viewport"
 local WORLD_LAYER = 2
 
 local COMPANION_SLOT = "slot_companion_gear_full"
+
+-- The trinkets are small, the camera goes close to them. Meters: height of what can be seen, and how far they have to move before
+-- the camera follows them (the character breathes).
+local CLOSE_UP_HEIGHT, CLOSE_UP_TOLERANCE = 0.5, 0.04
+
+-- node of the weapons, where the game attaches a trinket
+local TRINKET_NODE = "ap_trinket"
 
 -- What is going to be painted blinks between a bright and a dark color, one of them is always different from its own color.
 -- The first color of each list that's in the files of the game is used.
@@ -47,6 +56,24 @@ local function get_highlight_texture(step)
   end
 end
 
+-- Something that isn't essential doesn't work: the editor can still be used, the first error of each kind is in the log.
+-- Returns what the function returns, false if it failed.
+local function try(self, message, func, ...)
+  local success, result = pcall(func, self, ...)
+
+  if success then
+    return result
+  end
+
+  if not self._failures[message] then
+    self._failures[message] = true
+
+    mod:info("%s: %s", message, tostring(result))
+  end
+
+  return false
+end
+
 Preview.init = function(self, view, profile)
   self._view = view
   self._profile = profile
@@ -55,8 +82,10 @@ Preview.init = function(self, view, profile)
   self._changed_slots = {}
   -- the ones that still have the colors of the highlight
   self._restored_slots = {}
+  self._failures = {}
   self._shift = 0
   self._rotation = 0
+  self._turning_time = 0
   self._zoom = 0
   self._focused_slot = nil
 
@@ -199,7 +228,7 @@ end
 
 -- the weapons and the whole character are shown from the default camera, it's still possible to get closer
 Preview._get_default_zoom = function(self)
-  return self._slot_cameras[self._focused_slot] and 1 or 0
+  return (self._is_close_up or self._slot_cameras[self._focused_slot]) and 1 or 0
 end
 
 -- slot_name: nil to see the whole character
@@ -231,10 +260,39 @@ Preview.focus_slot = function(self, slot_name)
   self:_update_camera(0.4)
 end
 
+-- Where a trinket hangs from the weapon that is shown, or where it would. nil while the weapon isn't there yet.
+local function get_trinket_position(self)
+  local spawn_data = self._profile_spawner and self._profile_spawner._character_spawn_data
+  local slot = spawn_data and mod:is_weapon_slot(self._focused_slot) and spawn_data.slots[self._focused_slot]
+
+  if not (slot and slot.equipped and Unit.alive(slot.unit_3p)) then
+    return nil
+  end
+
+  local position, empty_position, node_position = nil, nil, nil
+
+  for unit, item_name in pairs(slot.item_name_by_unit_3p or {}) do
+    local item = Unit.alive(unit) and MasterItems.get_item(item_name)
+
+    if item and item.item_type == "WEAPON_TRINKET" then
+      if Items.is_real_trinket(item_name) then
+        position = Unit.world_position(unit, 1)
+      elseif string.find(item_name, "empty_trinket", 1, true) then
+        empty_position = Unit.world_position(unit, 1)
+      end
+    elseif item and Unit.has_node(unit, TRINKET_NODE) then
+      node_position = Unit.world_position(unit, Unit.node(unit, TRINKET_NODE))
+    end
+  end
+
+  -- the trinkets are under the place they hang from
+  return (position or empty_position or node_position or Unit.world_position(slot.unit_3p, 1)) - Vector3(0, 0, 0.04)
+end
+
 -- Moves the camera sideways, the character is then in the middle of the free space and not behind the panel.
-local function shift_camera(self, camera_unit, time)
+-- Returns the movement from the start position of the camera.
+local function get_shifted_offset(self, camera_unit, zoom)
   local world_spawner = self._world_spawner
-  local zoom = self._zoom
   -- where the camera is going to be
   local start_position = Vector3.from_array(world_spawner:boxed_camera_start_position())
   local start_rotation = world_spawner:boxed_camera_start_rotation():unbox()
@@ -249,9 +307,50 @@ local function shift_camera(self, camera_unit, time)
   local to_character = Unit.world_position(self._spawn_point, 1) - (start_position + offset)
   local visible_width = 2 * Vector3.dot(to_character, forward) * math.tan(fov / 2) * RESOLUTION_LOOKUP.width / RESOLUTION_LOOKUP.height
 
-  offset = offset + right * (Vector3.dot(to_character, right) + visible_width * self._shift)
+  return offset + right * (Vector3.dot(to_character, right) + visible_width * self._shift)
+end
 
-  world_spawner:set_target_camera_offset(offset.x, offset.y, offset.z, time, math.easeCubic)
+local function shift_camera(self, camera_unit, time)
+  local offset = get_shifted_offset(self, camera_unit, self._zoom)
+
+  self._world_spawner:set_target_camera_offset(offset.x, offset.y, offset.z, time, math.easeCubic)
+end
+
+-- The same direction as the one of the default camera, but right in front of the trinket. Returns true if there's something to see.
+local function move_to_trinket(self, camera_unit, time, ease)
+  local position = get_trinket_position(self)
+
+  self._followed_position = position and Vector3Box(position)
+
+  if not position then
+    return false
+  end
+
+  local world_spawner = self._world_spawner
+  local zoom = self._zoom
+  local start_position = Vector3.from_array(world_spawner:boxed_camera_start_position())
+  local start_rotation = world_spawner:boxed_camera_start_rotation():unbox()
+  local start_offset = get_shifted_offset(self, camera_unit, 0)
+  local forward = Vector3.normalize(position - start_position)
+  local rotation = Quaternion.look(forward, Vector3.up())
+
+  -- the same rotation has two values, the camera would turn the long way with the other one
+  if Quaternion.dot(start_rotation, rotation) < 0 then
+    local x, y, z, w = Quaternion.to_elements(rotation)
+
+    rotation = Quaternion.from_elements(-x, -y, -z, -w)
+  end
+
+  local distance = CLOSE_UP_HEIGHT / 2 / math.tan(math.rad(world_spawner._start_camera_fov) / 2)
+  local visible_width = CLOSE_UP_HEIGHT * RESOLUTION_LOOKUP.width / RESOLUTION_LOOKUP.height
+  local close_offset = position - forward * distance + Quaternion.right(rotation) * (visible_width * self._shift) - start_position
+  local offset = start_offset + (close_offset - start_offset) * zoom
+
+  world_spawner:set_target_camera_offset(offset.x, offset.y, offset.z, time, ease)
+  world_spawner:set_target_camera_rotation(Quaternion.lerp(start_rotation, rotation, zoom), time, ease)
+  world_spawner:reset_target_camera_fov(time, ease)
+
+  return true
 end
 
 -- fraction of the width of the screen
@@ -263,21 +362,41 @@ Preview.set_shift = function(self, shift)
   end
 end
 
-Preview._update_camera = function(self, time)
+-- is_following: the target moves all the time
+Preview._update_camera = function(self, time, is_following)
   if self._default_camera and self._spawn_point and self._slot_cameras.slot_gear_upperbody then
     -- never the default one: it's the camera that moves
     local camera_unit = self._slot_cameras[self._focused_slot] or self._slot_cameras.slot_gear_upperbody
 
-    self._world_spawner:interpolate_to_camera(camera_unit, self._zoom, time, math.easeCubic)
+    local ease = not is_following and math.easeCubic or nil
 
-    -- the editor can still be used if it doesn't work
-    local success, message = pcall(shift_camera, self, camera_unit, time)
+    if not (self._is_close_up and try(self, "The camera can't show the trinket", move_to_trinket, camera_unit, time, ease)) then
+      self._world_spawner:interpolate_to_camera(camera_unit, self._zoom, time, math.easeCubic)
 
-    if not success and not self._has_shift_failed then
-      self._has_shift_failed = true
-
-      mod:info("The camera can't be moved: %s", tostring(message))
+      try(self, "The camera can't be moved", shift_camera, camera_unit, time)
     end
+  end
+end
+
+-- is_close_up: true to see what hangs from the weapon
+Preview.set_close_up = function(self, is_close_up)
+  if is_close_up ~= (self._is_close_up or false) then
+    self._is_close_up = is_close_up
+    self._zoom = self:_get_default_zoom()
+
+    self:_update_camera(0.4)
+  end
+end
+
+-- the weapon can be replaced, and it moves with the character
+local function follow_trinket(self, dt)
+  local position = get_trinket_position(self)
+  local followed_position = self._followed_position
+
+  self._turning_time = math.max(self._turning_time - dt, 0)
+
+  if position and (self._turning_time > 0 or not followed_position or Vector3.length(position - followed_position:unbox()) > CLOSE_UP_TOLERANCE) then
+    self:_update_camera(0.12, true)
   end
 end
 
@@ -293,6 +412,7 @@ end
 
 Preview.rotate = function(self, amount)
   self._rotation = self._rotation + amount
+  self._turning_time = 0.5
 
   if self._profile_spawner then
     self._profile_spawner:set_character_rotation(self._rotation)
@@ -421,13 +541,10 @@ Preview.update = function(self, dt, t, input_service)
     self:_update_changed_slots()
     self._profile_spawner:update(dt, t, input_service)
 
-    -- the editor can still be used if it doesn't work
-    local success, message = pcall(update_highlight, self, dt)
+    try(self, "The painted parts can't be shown", update_highlight, dt)
 
-    if not success and not self._has_highlight_failed then
-      self._has_highlight_failed = true
-
-      mod:info("The painted parts can't be shown: %s", tostring(message))
+    if self._is_close_up then
+      try(self, "The trinket can't be followed", follow_trinket, dt)
     end
   end
 

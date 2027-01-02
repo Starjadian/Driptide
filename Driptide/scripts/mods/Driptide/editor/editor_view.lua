@@ -3,6 +3,7 @@ local mod = get_mod("Driptide")
 require("scripts/ui/views/base_view")
 
 local ItemSlotSettings = require("scripts/settings/item/item_slot_settings")
+local Items = require("scripts/utilities/items")
 local MasterItems = require("scripts/backend/master_items")
 local ProfileUtils = require("scripts/utilities/profile_utils")
 local TextInputPassTemplates = require("scripts/ui/pass_templates/text_input_pass_templates")
@@ -51,7 +52,10 @@ local COMPANION_SLOT = "slot_companion_gear_full"
 -- what doesn't change with a skin
 local COMPANION_HINTS = { companion_dog = "dog_skins_hint", companion_servo_skull = "servo_skull_skins_hint" }
 
-local TABS = { "items", "color", "material", "pattern", "fit" }
+local TABS = { "items", "trinkets", "color", "material", "pattern", "fit" }
+
+-- used instead of a slot for the pictures of the trinkets, they are the same for both weapons
+local TRINKETS = "trinkets"
 
 local INPUT_STYLE =
 {
@@ -165,12 +169,17 @@ DriptideEditorView.on_enter = function(self)
 
   -- the items that are really equipped, they are listed with the other ones
   self._original_choices = {}
+  self._original_trinkets = {}
 
   for _, slot_name in ipairs(SLOT_ORDER) do
     if self:_is_slot_shown(slot_name) then
       local name = Pieces.get_item_name(self._profile.loadout[slot_name])
 
       self._original_choices[slot_name] = { id = ORIGINAL, name = name, tag = T("original_name"), search = Catalog.get_search_text(T("original_name") .. " " .. name) }
+
+      if mod:is_weapon_slot(slot_name) then
+        self._original_trinkets[slot_name] = self:_make_original_trinket(self._profile.loadout[slot_name])
+      end
     end
   end
 
@@ -178,6 +187,22 @@ DriptideEditorView.on_enter = function(self)
   local is_available = last_page == BODY_PAGE or last_page == LOOKS_PAGE or last_page and self:_is_slot_shown(last_page)
 
   self:_set_page(is_available and last_page or "slot_gear_upperbody")
+end
+
+-- what really hangs from a weapon, it can be nothing
+DriptideEditorView._make_original_trinket = function(self, weapon)
+  local trinket_name = Items.get_current_equipped_trinket(weapon)
+  local trinket = trinket_name and MasterItems.get_item(trinket_name)
+  local name = trinket and Pieces.get_item_name(trinket) or T("no_trinket")
+
+  return
+  {
+    id = ORIGINAL,
+    item_name = trinket and trinket_name or mod.NO_TRINKET,
+    name = name,
+    tag = T("original_name"),
+    search = Catalog.get_search_text(T("original_name") .. " " .. name),
+  }
 end
 
 DriptideEditorView._clean_up = function(self)
@@ -205,9 +230,11 @@ DriptideEditorView._is_slot_shown = function(self, slot_name)
   return self._profile.loadout[slot_name] ~= nil and mod:is_slot_available(slot_name)
 end
 
--- id: outfit or skin, ORIGINAL for the item that is really equipped. nil if there's nothing to see.
+-- id: outfit, skin or trinket, ORIGINAL for the item that is really equipped. nil if there's nothing to see.
 DriptideEditorView._get_picture_item = function(self, slot_name, id)
-  if id == Pieces.EMPTY_OUTFITS[slot_name] then
+  if slot_name == TRINKETS then
+    return id ~= mod.NO_TRINKET and MasterItems.get_item(id) or nil
+  elseif id == Pieces.EMPTY_OUTFITS[slot_name] then
     return nil
   end
 
@@ -215,7 +242,9 @@ DriptideEditorView._get_picture_item = function(self, slot_name, id)
   local other_item = id ~= ORIGINAL and MasterItems.get_item(id) or nil
 
   if mod:is_weapon_slot(slot_name) then
-    return mod:make_weapon_picture_item(item, other_item)
+    local trinket_id = Actions.get_trinket(slot_name)
+
+    return mod:make_weapon_picture_item(item, other_item, trinket_id ~= ORIGINAL and trinket_id or nil)
   end
 
   return id == ORIGINAL and item or other_item
@@ -241,7 +270,7 @@ DriptideEditorView._load_icon = function(self, slot_name, item)
     return value ~= "" and value or nil
   end
 
-  local render_context = not mod:is_weapon_slot(slot_name) and
+  local render_context = slot_name ~= TRINKETS and not mod:is_weapon_slot(slot_name) and
   {
     camera_focus_slot_name = slot_name,
     state_machine = item.state_machine,
@@ -271,24 +300,45 @@ DriptideEditorView._unload_icons = function(self)
   self._icons = {}
 
   for _, icon in pairs(icons) do
-    self:_unload_icon(icon)
+    if icon then
+      self:_unload_icon(icon)
+    end
   end
 end
 
 -- picture of an item, only the ones that can be seen are loaded
 DriptideEditorView._draw_icon = function(self, slot_name, id, x, y, width, height, layer)
   local icon_id = slot_name .. " " .. id
+
+  -- the pictures of the weapons show their trinket
+  if mod:is_weapon_slot(slot_name) then
+    icon_id = icon_id .. " " .. Actions.get_trinket(slot_name)
+  end
+
   local icon = self._icons[icon_id]
 
-  if not icon then
-    local item = self:_get_picture_item(slot_name, id)
+  -- Some internal variants have a usable model but no working thumbnail.
+  -- Keep the text selectable and avoid retrying failed icons every frame.
+  if icon == false then
+    return
+  end
 
-    -- not while a list is moving
-    if not item or self._time - self._scroll_time < 0.15 then
+  if not icon then
+    if self._time - self._scroll_time < 0.15 then
       return
     end
 
-    icon = self:_load_icon(slot_name, item)
+    local ok, item = pcall(self._get_picture_item, self, slot_name, id)
+
+    if ok and item then
+      ok, icon = pcall(self._load_icon, self, slot_name, item)
+    end
+
+    if not ok or not icon then
+      self._icons[icon_id] = false
+
+      return
+    end
 
     self._icons[icon_id] = icon
   end
@@ -305,7 +355,7 @@ end
 
 DriptideEditorView._unload_old_icons = function(self)
   for icon_id, icon in pairs(self._icons) do
-    if self._time - icon.last_time > 1 then
+    if icon and self._time - icon.last_time > 1 then
       self._icons[icon_id] = nil
 
       self:_unload_icon(icon)
@@ -374,6 +424,10 @@ DriptideEditorView._is_tab_available = function(self, tab)
 
   if tab == "color" or tab == "material" or tab == "pattern" then
     return slot_name ~= COMPANION_SLOT or mod:can_paint_companion(self:_get_worn_item_name(slot_name))
+  end
+
+  if tab == "trinkets" then
+    return mod:is_weapon_slot(slot_name) and Actions.can_have_trinket(slot_name)
   end
 
   return tab == "items"
@@ -563,6 +617,7 @@ DriptideEditorView._draw_widgets = function(self, dt, t, input_service, ui_rende
   self:_draw_room(input_service)
 
   self._preview:set_highlight(self._highlight)
+  self._preview:set_close_up(self._tab == "trinkets")
 
   Kit.draw_tooltip(self._width, self._height)
   Kit.finish()
@@ -925,6 +980,8 @@ DriptideEditorView._draw_slot_page = function(self)
     end)
   elseif self._tab == "items" then
     self:_draw_items_tab(slot_name, y)
+  elseif self._tab == "trinkets" then
+    self:_draw_trinkets_tab(slot_name, y)
   elseif self._tab == "parts" then
     self:_draw_parts_tab(slot_name, y)
   elseif self._tab == "fit" then
@@ -1499,8 +1556,9 @@ DriptideEditorView._get_item_choices = function(self, slot_name)
   return Pieces.get_outfits(slot_name, archetype.breed, archetype.name)
 end
 
--- an outfit or a skin: its picture and its name
-DriptideEditorView._draw_item = function(self, slot_name, choice, x, y, width, height, grid, is_worn)
+-- an outfit, a skin or a trinket: its picture and its name
+-- icon_slot: slot used for the pictures
+DriptideEditorView._draw_item = function(self, icon_slot, choice, x, y, width, height, grid, is_worn)
   local clicked, hovered = Kit.area("item_" .. choice.id, x, y, width, height)
   local lines = Kit.split(choice.name, 14, width - 10, 3)
   local line_height = 16
@@ -1513,7 +1571,7 @@ DriptideEditorView._draw_item = function(self, slot_name, choice, x, y, width, h
     Kit.corners(x - 3, y - 3, width + 6, height + 6, 6, COLORS.gold)
   end
 
-  self:_draw_icon(slot_name, choice.id, x + (width - grid.icon_width) / 2, y + 3, grid.icon_width, grid.icon_height, 6)
+  self:_draw_icon(icon_slot, choice.item_name or choice.id, x + (width - grid.icon_width) / 2, y + 3, grid.icon_width, grid.icon_height, 6)
 
   -- on the picture
   local text = is_worn and T("worn") or choice.tag
@@ -1541,20 +1599,25 @@ DriptideEditorView._get_items_hint = function(self, slot_name)
   return T(slot_name == COMPANION_SLOT and COMPANION_HINTS[self._profile.archetype.companion_breed] or "outfits_hint")
 end
 
--- Everything that can be worn in a slot, a click is enough to wear it.
-DriptideEditorView._draw_items_tab = function(self, slot_name, y)
+-- A list with pictures, a click is enough to wear something.
+-- list:
+--   choices: nil while they are being loaded
+--   first_choices: shown before the other ones
+--   original_name: the choice with this id isn't shown, it's the same as the original one
+--   worn_id: the choice that is worn
+--   wear: called with the id of the choice that was clicked
+--   icon_slot, grid, sound, count_key, hint
+--   has_pieces: with the button that opens the list of the pieces
+DriptideEditorView._draw_list = function(self, y, list)
   local x, width = self._content_x, self._content_width
-  local is_weapon, has_skins = mod:is_weapon_slot(slot_name), mod:has_skins(slot_name)
-  local all_choices = self:_get_item_choices(slot_name)
 
-  if not all_choices then
+  if not list.choices then
     Kit.text(T(mod.is_fetching_attachments and "loading_list" or "loading_list_failed"), x, y + 20, width, 60, 5, 20, { align = "center", wrap = true })
 
     return
   end
 
-  local original_choice = self._original_choices[slot_name]
-  local worn_id = Actions.get_worn(slot_name)
+  local worn_id = list.worn_id
   local choices, worn_index = {}, 0
 
   local function add_choice(choice)
@@ -1564,16 +1627,18 @@ DriptideEditorView._draw_items_tab = function(self, slot_name, y)
     end
   end
 
-  add_choice(original_choice)
+  for _, choice in ipairs(list.first_choices) do
+    add_choice(choice)
+  end
 
-  for _, choice in ipairs(all_choices) do
-    if choice.id ~= self._profile.loadout[slot_name].name then
+  for _, choice in ipairs(list.choices) do
+    if choice.id ~= list.original_name then
       add_choice(choice)
     end
   end
 
   self:_draw_search(x, y, width - 140)
-  Kit.text(T(has_skins and "skin_count" or "outfit_count", #choices), x + width - 130, y, 130, 36, 5, 17, { align = "right", color = COLORS.text_dark })
+  Kit.text(T(list.count_key, #choices), x + width - 130, y, 130, 36, 5, 17, { align = "right", color = COLORS.text_dark })
 
   y = y + 48
 
@@ -1581,7 +1646,7 @@ DriptideEditorView._draw_items_tab = function(self, slot_name, y)
     Kit.text(T("nothing_found"), x, y + 20, width, 60, 5, 20, { align = "center" })
   end
 
-  local grid = is_weapon and WEAPON_GRID or slot_name == COMPANION_SLOT and COMPANION_GRID or GEAR_GRID
+  local grid = list.grid
   local columns, gap = grid.columns, 8
   local cell_width, cell_height = (width - 18 - gap * (columns - 1)) / columns, grid.item_height
   local bottom = self._content_bottom - 52
@@ -1598,8 +1663,8 @@ DriptideEditorView._draw_items_tab = function(self, slot_name, y)
     self:_do(function()
       self:_set_part(WHOLE_ITEM)
 
-      Actions.wear(slot_name, choice.id)
-      self:_play_sound(is_weapon and UISoundEvents.weapons_skin_confirm or UISoundEvents.apparel_equip)
+      list.wear(choice.id)
+      self:_play_sound(list.sound)
     end)
   end
 
@@ -1610,7 +1675,7 @@ DriptideEditorView._draw_items_tab = function(self, slot_name, y)
     local cell_y = y + math.floor(index / columns) * (cell_height + gap)
     local is_worn = choice.id == worn_id
 
-    if self:_draw_item(slot_name, choice, cell_x, cell_y, cell_width, cell_height, grid, is_worn) and not is_worn then
+    if self:_draw_item(list.icon_slot, choice, cell_x, cell_y, cell_width, cell_height, grid, is_worn) and not is_worn then
       wear(choice)
     end
   end
@@ -1644,7 +1709,7 @@ DriptideEditorView._draw_items_tab = function(self, slot_name, y)
 
   local hint_width = width - 144
 
-  if not has_skins then
+  if list.has_pieces then
     hint_width = hint_width - 156
 
     if Kit.button("single_pieces", T("single_pieces"), x + width - 142, y + 4, 142, 34, { size = 16, tooltip = T("single_pieces_tooltip") }) then
@@ -1654,12 +1719,60 @@ DriptideEditorView._draw_items_tab = function(self, slot_name, y)
     end
   end
 
-  Kit.text(self:_get_items_hint(slot_name), x + 144, y, hint_width, 42, 5, 15, { wrap = true, color = COLORS.text_dark })
+  Kit.text(list.hint, x + 144, y, hint_width, 42, 5, 15, { wrap = true, color = COLORS.text_dark })
+end
+
+-- everything that can be worn in a slot
+DriptideEditorView._draw_items_tab = function(self, slot_name, y)
+  local is_weapon, has_skins = mod:is_weapon_slot(slot_name), mod:has_skins(slot_name)
+
+  self:_draw_list(y,
+  {
+    choices = self:_get_item_choices(slot_name),
+    first_choices = { self._original_choices[slot_name] },
+    original_name = self._profile.loadout[slot_name].name,
+    worn_id = Actions.get_worn(slot_name),
+    icon_slot = slot_name,
+    grid = is_weapon and WEAPON_GRID or slot_name == COMPANION_SLOT and COMPANION_GRID or GEAR_GRID,
+    sound = is_weapon and UISoundEvents.weapons_skin_confirm or UISoundEvents.apparel_equip,
+    count_key = has_skins and "skin_count" or "outfit_count",
+    hint = self:_get_items_hint(slot_name),
+    has_pieces = not has_skins,
+    wear = function(id)
+      Actions.wear(slot_name, id)
+    end,
+  })
+end
+
+-- everything that can hang from a weapon
+DriptideEditorView._draw_trinkets_tab = function(self, slot_name, y)
+  local original_trinket = self._original_trinkets[slot_name]
+  local first_choices = { original_trinket }
+
+  if original_trinket.item_name ~= mod.NO_TRINKET then
+    first_choices[2] = { id = mod.NO_TRINKET, name = T("no_trinket"), search = Catalog.get_search_text(T("no_trinket")) }
+  end
+
+  self:_draw_list(y,
+  {
+    choices = Pieces.get_trinkets(),
+    first_choices = first_choices,
+    original_name = original_trinket.item_name,
+    worn_id = Actions.get_trinket(slot_name),
+    icon_slot = TRINKETS,
+    grid = GEAR_GRID,
+    sound = UISoundEvents.weapons_skin_confirm,
+    count_key = "trinket_count",
+    hint = T("trinkets_hint"),
+    wear = function(id)
+      Actions.set_trinket(slot_name, id)
+    end,
+  })
 end
 
 -- original_name: part of the item that will be replaced, nil to add a new one
 DriptideEditorView._choose_piece = function(self, original_name)
-  self._piece_choice = { original_name = original_name }
+  self._piece_choice = { original_name = original_name, show_all = true }
 
   self:_stop_writing()
   self:_set_search("")
@@ -1854,7 +1967,7 @@ DriptideEditorView._draw_piece_choice = function(self, slot_name, y)
   local other_count = 0
 
   for _, piece in ipairs(all_pieces) do
-    if piece.source ~= item_name and piece.id ~= original_id and not is_used[piece.item_name] then
+    if piece.id ~= original_id and not is_used[piece.item_name] then
       -- the head gears can be replaced by any other one
       local is_same = not part or slot_name == "slot_gear_head" or piece.folder == part.folder
 

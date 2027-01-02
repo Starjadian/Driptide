@@ -263,7 +263,7 @@ local function replace_weapon_units(visual_loadout_extension, item, slot_name)
 
   -- the player can't stay without a weapon, its own look always works
   if not success then
-    mod.current_slots_data.weapon_skins[item.name] = nil
+    mod:reset_style(slot_name, item)
     mod:save_current_loadout()
 
     pcall(equip_again)
@@ -316,9 +316,8 @@ mod.refresh_slot = function(self, slot_name)
 
   if item and is_equipped(visual_loadout_extension, slot_name, item) then
     local is_weapon = mod:is_weapon_slot(slot_name)
-    local skin = mod:get_skin(slot_name, item)
 
-    local promise = mod:load_item_packages(skin and mod:make_skinned_item(item, skin) or item, function()
+    local promise = mod:load_item_packages(mod:get_restyled_item(slot_name, item) or item, function()
       refreshing_slots[slot_name] = nil
 
       -- the player might have been removed in the meantime
@@ -378,9 +377,9 @@ mod.set_slots_data = function(self, data)
   -- the companion was already refreshed with the gear
   for _, slot_name in ipairs({ "slot_primary", "slot_secondary" }) do
     local item = mod:get_slot_item(slot_name)
-    local has_new_skin = item and mod:get_skin_name(previous_data, slot_name, item) ~= mod:get_skin_name(mod.current_slots_data, slot_name, item)
+    local has_new_style = item and not mod:is_same_style(slot_name, item, previous_data, mod.current_slots_data)
 
-    if has_new_skin or next(previous_data[slot_name] or {}) or next(mod.current_slots_data[slot_name]) then
+    if has_new_style or next(previous_data[slot_name] or {}) or next(mod.current_slots_data[slot_name]) then
       mod:refresh_slot(slot_name)
     end
   end
@@ -404,8 +403,8 @@ mod.reset_slot = function(self, slot_name)
 
   local item = mod:has_skins(slot_name) and mod:get_slot_item(slot_name)
 
-  if item and mod:get_skin_name(mod.current_slots_data, slot_name, item) then
-    mod:set_skin_name(slot_name, item, nil)
+  if item and not mod:is_same_style(slot_name, item, mod.current_slots_data, {}) then
+    mod:reset_style(slot_name, item)
     was_customized = true
   end
 
@@ -452,7 +451,7 @@ mod.on_all_mods_loaded = function()
   end
 
   mod:reset_editor_nav_combos()
-  mod.current_version = "0.19.1"
+  mod.current_version = "0.20.1"
   mod:parse_changelogs()
 
   -- wait for the game to load its items
@@ -568,34 +567,32 @@ mod.fetch_avaiable_attachment_per_slot_per_breed = function()
   mod:fetch_listed_gear():next(function(items)
     local data = {}
     local gear_names = {}
-    local already_checked = {}
     local already_added = {}
 
-    for k, item in pairs(items) do
+    for _, item in ipairs(items) do
       local name = item.name
 
-      if not already_checked[name] then
-        already_checked[name] = true
+      for _, breed in pairs(type(item.breeds) == "table" and item.breeds or {}) do
+        if not data[breed] then
+          data[breed] = {}
+          gear_names[breed] = {}
+          already_added[breed] = {}
+        end
 
-        for i, breed in pairs(item.breeds or {}) do
-          if not data[breed] then
-            data[breed] = {}
-            gear_names[breed] = {}
-            already_added[breed] = {}
+        local indexed = {}
+
+        for _, slot in pairs(type(item.slots) == "table" and item.slots or {}) do
+          local actual_slot = mod.gear_part_slots[slot] or slot
+
+          if slot == "slot_body_face" then
+            actual_slot = "slot_gear_head"
+          elseif slot == "slot_body_torso" or slot == "slot_body_arms" then
+            actual_slot = "slot_gear_upperbody"
           end
 
-          for j, slot in pairs(item.slots or {}) do
-            local actual_slot = slot
-
-            if slot == "slot_body_face" then
-              actual_slot = "slot_gear_head"
-            end
-            if slot == "slot_gear_arms" or slot == "slot_gear_gloves" or slot == "slot_body_torso" or slot == "slot_body_arms" or slot == "slot_gear_torso" then
-              actual_slot = "slot_gear_upperbody"
-            end
-            if slot == "slot_gear_legs" or slot == "slot_gear_shoes" then
-              actual_slot = "slot_gear_lowerbody"
-            end
+          -- Several slots of a loose piece can map to the same outfit slot.
+          if not indexed[actual_slot] then
+            indexed[actual_slot] = true
 
             if not data[breed][actual_slot] then
               data[breed][actual_slot] = {}
@@ -605,39 +602,27 @@ mod.fetch_avaiable_attachment_per_slot_per_breed = function()
 
             table.insert(gear_names[breed][actual_slot], name)
 
-            local t = data[breed][actual_slot]
-            local t_add = already_added[breed][actual_slot]
+            local parts = data[breed][actual_slot]
+            local seen = already_added[breed][actual_slot]
+            local has_parts = false
 
-            local no_item_attachments = true
+            for _, attachment in pairs(type(item.attachments) == "table" and item.attachments or {}) do
+              local part_name = mod:get_attachment_item_name(attachment)
 
-            if item.attachments and table.size(item.attachments) > 0 then
-              for n, attachment in pairs(item.attachments or {}) do
-                local att_name = ""
+              if part_name then
+                has_parts = true
 
-                if attachment.item and type(attachment.item) == "string" then
-                  att_name = attachment.item
-                elseif attachment.item and attachment.item.name then
-                  att_name = attachment.item.name
-                end
-
-                if att_name and att_name ~= "" then
-                  no_item_attachments = false
-
-                  if not t_add[att_name] then
-                    t[#t + 1] = att_name
-                    t_add[att_name] = true
-                  end
+                if not seen[part_name] then
+                  parts[#parts + 1] = part_name
+                  seen[part_name] = true
                 end
               end
             end
 
-            -- full items causes issues as they can't be used as attachments
-            if (not t_add[item.name]) and no_item_attachments then
-              -- those don't have any sub attachments but are still causing issues
-              if (not string.contains_any(item.name, "empty_", "preview_")) then
-                t[#t + 1] = item.name
-                t_add[item.name] = true
-              end
+            -- The legacy attachment picker needs a standalone model.
+            if not has_parts and not seen[name] and mod:has_main_unit(item) then
+              parts[#parts + 1] = name
+              seen[name] = true
             end
           end
         end
@@ -668,6 +653,7 @@ mod:io_dofile("Driptide/scripts/mods/Driptide/hooks")
 mod:io_dofile("Driptide/scripts/mods/Driptide/data")
 mod:io_dofile("Driptide/scripts/mods/Driptide/outfits")
 mod:io_dofile("Driptide/scripts/mods/Driptide/weapon_skins")
+mod:io_dofile("Driptide/scripts/mods/Driptide/weapon_trinkets")
 mod:io_dofile("Driptide/scripts/mods/Driptide/companion_skins")
 mod:io_dofile("Driptide/scripts/mods/Driptide/drip_editor")
 mod:io_dofile("Driptide/scripts/mods/Driptide/drip_editor_utils")

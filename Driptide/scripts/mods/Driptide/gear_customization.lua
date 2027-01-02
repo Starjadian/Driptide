@@ -215,23 +215,21 @@ local function refresh_look(slot_name)
   end
 end
 
--- Item with the skin chosen by the player. Until it's loaded the item keeps its own look, the game can't use something that
--- isn't in memory.
+-- Item with the skin and the trinket chosen by the player. Until they are loaded the item keeps its own look, the game can't use
+-- something that isn't in memory.
 -- is_loaded_later: the game loads everything that the returned item needs before using it
-local function get_skinned_item(slot_name, item, is_loaded_later)
-  local skin = mod:get_skin(slot_name, item)
+local function get_restyled_item(slot_name, item, is_loaded_later)
+  local restyled_item = mod:get_restyled_item(slot_name, item)
 
-  if not skin then
+  if not restyled_item then
     return item
   end
 
-  local skinned_item = mod:make_skinned_item(item, skin)
-
-  if is_loaded_later or mod:is_item_loaded(skinned_item) then
-    return skinned_item
+  if is_loaded_later or mod:is_item_loaded(restyled_item) then
+    return restyled_item
   end
 
-  mod:load_item_packages(skinned_item, function()
+  mod:load_item_packages(restyled_item, function()
     refresh_look(slot_name)
   end)
 
@@ -242,7 +240,16 @@ end
 mod.has_main_unit = function(self, item)
   local base_unit = item.base_unit or ""
 
-  return base_unit ~= "" and base_unit ~= EMPTY_UNIT and not string.find(base_unit, "base_gear_rig", 1, true)
+  return type(base_unit) == "string" and base_unit ~= "" and base_unit ~= EMPTY_UNIT and not string.find(base_unit, "base_gear_rig", 1, true)
+end
+
+-- Master items may reference a part by ID or by the item itself. Use the
+-- same ID for catalog entries, their materials and the saved attachment.
+mod.get_attachment_item_name = function(self, attachment)
+  local part = as_table(attachment).item
+  local name = type(part) == "table" and part.name or part
+
+  return type(name) == "string" and name ~= "" and name or nil
 end
 
 local function get_gear_rig()
@@ -257,7 +264,7 @@ mod.get_source_materials = function(self, source_name, item_name)
 
   if source then
     for _, attachment in pairs(as_table(source.attachments)) do
-      if attachment.item == item_name then
+      if mod:get_attachment_item_name(attachment) == item_name then
         table.append(material_override_items, as_table(attachment.material_override_items))
 
         break
@@ -518,8 +525,7 @@ local function customize_attachments(slot_name, item, custom_item, gear_data)
   for attachment_name, attachment in pairs(attachments) do
     -- the skin color, tattoos and decals of the player are attached to the gear with the name of their slot
     if not string.find(attachment_name, "^slot_") then
-      local attachment_item = attachment.item
-      local item_name = type(attachment_item) == "table" and attachment_item.name or attachment_item
+      local item_name = mod:get_attachment_item_name(attachment)
       local attachment_data = attachments_data[item_name]
       local source_name = attachment_data and attachment_data.source
 
@@ -612,10 +618,10 @@ local function get_worn_outfit(item, gear_data)
   end
 
   for _, attachment in pairs(as_table(item.attachments)) do
-    local attachment_name = attachment.item
+    local attachment_name = mod:get_attachment_item_name(attachment)
 
     -- a few of them don't exist anymore
-    if type(attachment_name) == "string" and attachment_name ~= "" and MasterItems.get_item(attachment_name) and not check(attachments_data[attachment_name]) then
+    if attachment_name and MasterItems.get_item(attachment_name) and not check(attachments_data[attachment_name]) then
       return nil
     end
   end
@@ -834,7 +840,7 @@ mod.make_custom_item = function(self, slot_name, item, loadout, is_loaded_later)
   if slot_name == "slot_body_face" then
     return make_custom_face(item, loadout)
   elseif mod.material_only_slots[slot_name] then
-    return make_material_only_item(slot_name, get_skinned_item(slot_name, item, is_loaded_later))
+    return make_material_only_item(slot_name, get_restyled_item(slot_name, item, is_loaded_later))
   elseif table.array_contains(mod.customizable_slots, slot_name) then
     return make_custom_gear(slot_name, item)
   end
@@ -975,9 +981,9 @@ mod.load_slot_data = function(self, slot_name)
   data.attachments = {}
 
   for attach_name, attach_data in pairs(as_table(master_item.attachments)) do
-    if attach_data.item and attach_data.item ~= "" then
-      local itm = attach_data.item
+    local itm = mod:get_attachment_item_name(attach_data)
 
+    if itm then
       data.attachments[itm] = {}
       data.attachments[itm].is_visible = true
       data.attachments[itm].customize = true

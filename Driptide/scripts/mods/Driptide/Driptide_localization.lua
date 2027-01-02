@@ -5,7 +5,7 @@ return {
   },
   mod_description =
   {
-    en = "Customize outfits, individual pieces, weapon skins and companions on your screen. Save and switch looks for each character.",
+    en = "Customize outfits, individual pieces, weapon skins, trinkets and companions on your screen. Save and switch looks for each character.",
   },
   save_current_preset =
   {
@@ -102,6 +102,10 @@ return {
   editor_tab_skins =
   {
     en = "Skins",
+  },
+  editor_tab_trinkets =
+  {
+    en = "Trinkets",
   },
   editor_tab_color =
   {
@@ -395,6 +399,14 @@ return {
   {
     en = "%d skins",
   },
+  editor_trinket_count =
+  {
+    en = "%d trinkets",
+  },
+  editor_no_trinket =
+  {
+    en = "No Trinket",
+  },
   editor_outfits_hint =
   {
     en = "Local appearance only. Search by name, class or source.",
@@ -402,6 +414,10 @@ return {
   editor_skins_hint =
   {
     en = "Local appearance only. Skins match the selected weapon.",
+  },
+  editor_trinkets_hint =
+  {
+    en = "Local appearance only. Search by name or source.",
   },
   editor_dog_skins_hint =
   {

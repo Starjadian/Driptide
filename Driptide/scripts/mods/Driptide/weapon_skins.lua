@@ -39,35 +39,46 @@ mod.get_weapon_skin = function(self, weapon)
   return skin and is_skin_for(skin, weapon) and skin or nil
 end
 
+-- The trinket isn't at the same place with all the skins.
+-- skin: the item or its name
+local function hang_trinket(weapon, trinket_name, skin)
+  Items.add_weapon_trinket_on_preview_item(weapon, trinket_name ~= mod.NO_TRINKET and trinket_name or nil, skin)
+end
+
 -- The items are shared with the rest of the game, only the fields set on the copy are different.
-mod.make_skinned_weapon = function(self, weapon, skin)
+-- skin, trinket_name: nil for what the weapon really has
+mod.make_skinned_weapon = function(self, weapon, skin, trinket_name)
   local skinned_weapon = table.clone_instance(weapon)
-  local charm_name = Items.get_current_equipped_trinket(weapon)
 
-  rawset(skinned_weapon, "slot_weapon_skin", skin.name)
+  trinket_name = trinket_name or Items.get_current_equipped_trinket(weapon)
 
-  -- the charm isn't at the same place with all the skins
-  if charm_name then
+  if skin then
+    rawset(skinned_weapon, "slot_weapon_skin", skin.name)
+  end
+
+  if trinket_name then
     rawset(skinned_weapon, "attachments", table.clone_instance(as_table(weapon.attachments)))
 
-    Items.add_weapon_trinket_on_preview_item(skinned_weapon, charm_name, skin)
+    hang_trinket(skinned_weapon, trinket_name, skin or weapon.slot_weapon_skin)
   end
 
   return skinned_weapon
 end
 
 -- Item used to make the picture of a weapon, it's done like in the weapon cosmetics menu of the game.
--- skin: nil for the look that the weapon really has
-mod.make_weapon_picture_item = function(self, weapon, skin)
+-- skin, trinket_name: nil for what the weapon really has
+mod.make_weapon_picture_item = function(self, weapon, skin, trinket_name)
   local picture_item = MasterItems.get_ui_item_instance(weapon)
 
-  picture_item.gear_id = PICTURE_ID .. (weapon.gear_id or weapon.name) .. (skin and skin.name or "")
+  picture_item.gear_id = PICTURE_ID .. (weapon.gear_id or weapon.name) .. (skin and skin.name or "") .. (trinket_name or "")
 
   if skin then
     picture_item.slot_weapon_skin = skin
     picture_item.__gear.masterDataInstance.overrides.slot_weapon_skin = skin.name
+  end
 
-    Items.add_weapon_trinket_on_preview_item(picture_item, Items.get_current_equipped_trinket(weapon), skin)
+  if skin or trinket_name then
+    hang_trinket(picture_item, trinket_name or Items.get_current_equipped_trinket(weapon), skin or weapon.slot_weapon_skin)
   end
 
   return picture_item
@@ -77,12 +88,13 @@ mod.is_weapon_picture_item = function(self, item)
   return type(item.gear_id) == "string" and string.find(item.gear_id, PICTURE_ID, 1, true) == 1
 end
 
--- The weapons of the player in the menus. The previews made by the game are used to choose a skin, they aren't changed.
+-- The weapons of the player in the menus. The previews made by the game are used to choose a skin or a trinket, they aren't
+-- changed.
 mod.get_menu_weapon = function(self, item)
   local is_own_weapon = rawget(item, "__gear") and not (rawget(item, "__data") or rawget(item, "__is_preview_item") or rawget(item, "__is_ui_item_preview"))
-  local skin = is_own_weapon and WEAPON_SLOTS[as_table(item.slots)[1]] and mod:get_weapon_skin(item)
+  local slot_name = as_table(item.slots)[1]
 
-  return skin and mod:make_skinned_weapon(item, skin) or item
+  return is_own_weapon and WEAPON_SLOTS[slot_name] and mod:get_restyled_item(slot_name, item) or item
 end
 
 local indexed_items = nil
@@ -99,7 +111,7 @@ local function update_index()
   skins_by_template = {}
 
   for item_name, item in pairs(indexed_items or {}) do
-    if item.item_type == "WEAPON_SKIN" and get_name(item) then
+    if mod:is_catalog_item(item) and item.item_type == "WEAPON_SKIN" then
       local added = {}
 
       for _, template_name in pairs(as_table(item.weapon_template_restriction)) do
@@ -109,7 +121,7 @@ local function update_index()
           table.insert(skins_by_template[template_name], item)
         end
       end
-    elseif Items.is_weapon(item.item_type) and mod:shorten_item_name(item_name) == item.weapon_template then
+    elseif mod:is_catalog_item(item) and Items.is_weapon(item.item_type) and mod:shorten_item_name(item_name) == item.weapon_template then
       -- the unfinished weapons and the ones of the bots have other names
       weapons_by_template[item.weapon_template] = item
     end
@@ -185,35 +197,39 @@ local function get_mark_with_look(skin)
   end
 end
 
--- All sources are eligible for local styling. The template index limits each
--- weapon to compatible skins. The editor checks their packages before display.
+-- Matching a default mark is useful for the label only. Never discard a
+-- finish just because it has no label or shares the same parts as a mark.
+local function get_standard_mark(skin)
+  if type(skin.source) == "string" and skin.source ~= "" and skin.source ~= "none" then
+    return nil
+  end
+
+  if type(skin.display_name) == "string" and skin.display_name ~= "" and Managers.localization:exists(skin.display_name) then
+    return nil
+  end
+
+  for _, flag in pairs(as_table(skin.feature_flags)) do
+    if type(flag) == "string" and string.find(flag, "^ROTATION") then
+      return nil
+    end
+  end
+
+  return get_mark_with_look(skin)
+end
+
 mod.get_listed_skins = function(self, weapon)
   update_index()
 
-  local owned_names = mod.owned_item_names or {}
   local own_skin_name = get_name(weapon.slot_weapon_skin)
-  local own_skin = own_skin_name and MasterItems.get_item(own_skin_name)
-  local is_listed_look = { [get_look(weapon, own_skin or {})] = true }
-  local listed_skins = {}
+  local listed_skins, seen = {}, {}
 
   for _, skin in ipairs(skins_by_template[weapon.weapon_template] or {}) do
-    -- The currently equipped skin is already represented by Original.
-    if skin.name ~= own_skin_name then
-      local kind = mod:get_catalog_kind(skin)
+    -- The currently equipped skin already has its own Original entry.
+    if skin.name ~= own_skin_name and not seen[skin.name] then
+      seen[skin.name] = true
+      local ok, mark = pcall(get_standard_mark, skin)
 
-      -- Only collapse anonymous default marks. A named or sourced finish can
-      -- have the same parts as a mark and must keep its own selectable entry.
-      if owned_names[skin.name] or kind == "sourced" or kind == "named" then
-        listed_skins[#listed_skins + 1] = { skin = skin }
-      elseif kind == "anonymous" then
-        local mark = get_mark_with_look(skin)
-        local look = mark and get_look(weapon, skin)
-
-        if look and not is_listed_look[look] then
-          is_listed_look[look] = true
-          listed_skins[#listed_skins + 1] = { skin = skin, mark = mark }
-        end
-      end
+      listed_skins[#listed_skins + 1] = { skin = skin, mark = ok and mark or nil }
     end
   end
 

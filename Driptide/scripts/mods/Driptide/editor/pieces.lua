@@ -65,15 +65,21 @@ end
 
 -- Keep the raw source searchable even if no localized label exists.
 local function source_keywords(item)
-  local source = type(item.source) == "string" and item.source or ""
+  local words = { type(item.source) == "string" and item.source or "" }
 
   for _, flag in pairs(as_table(item.feature_flags)) do
-    if type(flag) == "string" and string.find(flag, "^ROTATION") then
-      return source .. " store " .. flag
+    if type(flag) == "string" then
+      words[#words + 1] = string.find(flag, "^ROTATION") and "store " .. flag or flag
     end
   end
 
-  return source
+  for _, class in pairs(as_table(item.archetypes)) do
+    if type(class) == "string" then
+      words[#words + 1] = class
+    end
+  end
+
+  return table.concat(words, " ")
 end
 
 Pieces.get_outfit_name = function(item_name)
@@ -137,8 +143,10 @@ Pieces.get_outfit_pieces = function(item)
 
   for name, attachment in pairs(as_table(item.attachments)) do
     -- a few of them don't exist anymore
-    if type(attachment.item) == "string" and attachment.item ~= "" and MasterItems.get_item(attachment.item) then
-      add_piece(attachment.item, name)
+    local part_name = mod:get_attachment_item_name(attachment)
+
+    if part_name and MasterItems.get_item(part_name) then
+      add_piece(part_name, name)
     end
   end
 
@@ -200,18 +208,16 @@ end
 -- name of the class that can wear an outfit, nil if there are several
 local function get_class_name(outfit)
   local names = as_table(outfit.archetypes)
-  local archetype = #names == 1 and Archetypes[names[1]]
+  local archetype = #names == 1 and rawget(Archetypes, names[1])
 
-  return archetype and Localize(archetype.archetype_name)
+  return archetype and archetype.archetype_name and Localize(archetype.archetype_name)
 end
 
-local function is_usable(outfit)
-  if not outfit or string.contains_any(outfit.name, "empty_", "preview_", "mannequin") then
-    return false
-  end
-
-  -- a few of them need their own animations
-  return next(as_table(outfit.breed_base_unit)) == nil
+local function is_usable(outfit, slot_name)
+  -- Empty slots have their own choice. Models requiring a different rig
+  -- cannot be attached with the character's normal animations.
+  return mod:is_catalog_item(outfit) and outfit.name ~= Pieces.EMPTY_OUTFITS[slot_name]
+    and next(as_table(outfit.breed_base_unit)) == nil
 end
 
 -- false if the item isn't in the files of the game
@@ -219,7 +225,7 @@ local function is_available(item_name)
   local item = MasterItems.get_item(item_name)
   local base_unit = item and item.base_unit
 
-  return base_unit ~= nil and base_unit ~= "" and (Managers.package:package_is_known(base_unit) or Application.can_get_resource("package", base_unit))
+  return type(base_unit) == "string" and base_unit ~= "" and (Managers.package:package_is_known(base_unit) or Application.can_get_resource("package", base_unit))
 end
 
 local listed_gear, listed_choices = nil, {}
@@ -260,16 +266,26 @@ local function sort_choices(choices)
 end
 
 -- usable outfits of a slot: name of the item, item, readable name, name of the class
-local function get_outfits(gear, slot_name, breed)
-  local outfits = {}
+local function get_outfits(gear, slot_name, breed, include_parts)
+  local outfits, parts = {}, {}
 
   for _, item_name in ipairs(gear[breed] and gear[breed][slot_name] or {}) do
     local outfit = MasterItems.get_item(item_name)
 
-    if is_usable(outfit) then
-      outfits[#outfits + 1] = { item_name = item_name, item = outfit, name = Pieces.get_item_name(outfit), class_name = get_class_name(outfit) }
+    if is_usable(outfit, slot_name) then
+      local full = table.array_contains(as_table(outfit.slots), slot_name)
+
+      if full or include_parts then
+        local list = full and outfits or parts
+
+        list[#list + 1] = { item_name = item_name, item = outfit, name = Pieces.get_item_name(outfit), class_name = get_class_name(outfit) }
+      end
     end
   end
+
+  -- Prefer the complete outfit's name and picture when it also supplies
+  -- an identical loose part. Loose parts never replace an entire outfit.
+  table.append(outfits, parts)
 
   return outfits
 end
@@ -316,7 +332,7 @@ Pieces.get_choices = function(slot_name, breed, archetype_name)
     local choices = {}
     local is_listed = {}
 
-    for _, outfit in ipairs(get_outfits(gear, slot_name, breed)) do
+    for _, outfit in ipairs(get_outfits(gear, slot_name, breed, true)) do
       local pieces = Pieces.get_outfit_pieces(outfit.item)
 
       for _, piece in ipairs(pieces) do
@@ -345,8 +361,7 @@ Pieces.get_outfits = function(slot_name, breed, archetype_name)
     local empty_name = Pieces.EMPTY_OUTFITS[slot_name]
     local empty_item = empty_name and MasterItems.get_item(empty_name)
 
-    -- not for the classes that always have something in this slot
-    if empty_item and table.array_contains(as_table(empty_item.archetypes), archetype_name) then
+    if empty_item then
       local choice = make_choice({ item_name = empty_name, item = empty_item, name = Pieces.get_item_name(empty_item) }, archetype_name, empty_name, nil, "")
 
       choice.is_empty = true
@@ -385,6 +400,10 @@ local function is_skin_available(item, skin, own_packages)
   return true
 end
 
+local function mark_label(mark)
+  return Items.weapon_lore_pattern_name(mark) .. " " .. Items.weapon_lore_mark_name(mark)
+end
+
 -- The same with the skins of a weapon, their id is the name of the skin.
 -- weapon: item of the player, not the one that is shared by all the weapons with the same name
 Pieces.get_skins = function(weapon)
@@ -410,8 +429,14 @@ Pieces.get_skins = function(weapon)
         local source_label = Pieces.get_source_label(skin)
 
         if mark then
-          name = Items.weapon_lore_pattern_name(mark) .. " " .. Items.weapon_lore_mark_name(mark)
-          source_label = mod:localize("editor_standard_look")
+          local named, label = pcall(mark_label, mark)
+
+          if named then
+            name = label
+            source_label = mod:localize("editor_standard_look")
+          else
+            mark = nil
+          end
         end
 
         choices[#choices + 1] =
@@ -439,8 +464,17 @@ Pieces.get_skins = function(weapon)
         local preview = skin and skin.preview_item
         local model = type(preview) == "string" and preview ~= "" and MasterItems.get_item(preview)
 
-        choice.tag = model and Items.weapon_lore_family_name(model) or nil
-        choice.search = choice.search .. " " .. Catalog.get_search_text(choice.tag or "")
+        choice.tag = mod:shorten_item_name(choice.id)
+
+        if model then
+          local ok, family = pcall(Items.weapon_lore_family_name, model)
+
+          if ok and type(family) == "string" and family ~= "" then
+            choice.tag = family
+          end
+        end
+
+        choice.search = choice.search .. " " .. Catalog.get_search_text(choice.tag)
       end
     end
 
@@ -448,6 +482,38 @@ Pieces.get_skins = function(weapon)
       if a.is_standard ~= b.is_standard then
         return a.is_standard
       elseif a.name ~= b.name then
+        return a.name < b.name
+      end
+
+      return a.id < b.id
+    end)
+
+    return choices
+  end)
+end
+
+-- The trinkets, their id is the name of the item. The list is the same for all the weapons.
+Pieces.get_trinkets = function()
+  return get_list("trinkets", function()
+    local choices = {}
+
+    for _, trinket in ipairs(mod:get_listed_trinkets()) do
+      if is_available(trinket.name) then
+        local name = Pieces.get_item_name(trinket)
+        local source_label = Pieces.get_source_label(trinket)
+
+        choices[#choices + 1] =
+        {
+          id = trinket.name,
+          name = name,
+          description = source_label,
+          search = Catalog.get_search_text(table.concat({ name, source_label or "", source_keywords(trinket), mod:shorten_item_name(trinket.name) }, " ")),
+        }
+      end
+    end
+
+    table.sort(choices, function(a, b)
+      if a.name ~= b.name then
         return a.name < b.name
       end
 

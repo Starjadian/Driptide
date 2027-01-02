@@ -2,15 +2,15 @@
 
 # Driptide
 
-Driptide is a client-side cosmetics mod for **Warhammer 40,000: Darktide**. Mix outfit pieces, recolor individual areas, change materials, and choose weapon and companion skins. Save different looks for each character.
+Driptide is a client-side cosmetics mod for **Warhammer 40,000: Darktide**. Mix outfit pieces, recolor individual areas, change materials, choose weapon and companion skins, and hang trinkets on your weapons. Save different looks for each character.
 
-**[Download Driptide 0.19.1](https://github.com/Starjadian/Driptide/releases/download/v0.19.1/Driptide-0.19.1.zip)** · [Screenshots](#screenshots) · [Release notes](https://github.com/Starjadian/Driptide/releases/tag/v0.19.1) · [Installation and troubleshooting](Driptide/README.txt) · [License](LICENSE)
+**[Download Driptide 0.20.1](https://github.com/Starjadian/Driptide/releases/download/v0.20.1/Driptide-0.20.1.zip)** · [Screenshots](#screenshots) · [Release notes](https://github.com/Starjadian/Driptide/releases/tag/v0.20.1) · [Installation and troubleshooting](Driptide/README.txt) · [License](LICENSE)
 
-## What’s new in 0.19.1
+## What’s new in 0.20.1
 
-Paint the shirt under a coat without changing the coat. Open **Colors**, choose a piece, and hover over an **Area** to see exactly what will change. About 600 pieces support multiple color areas.
+Choose **Primary Weapon** or **Secondary Weapon** and open **Trinkets**. The camera zooms in so you can see each trinket up close. Pick one for each weapon, combine it with skins and colors, and keep it in **Saved Looks**.
 
-Open **Companion → Skins** to customize your Cyber-Mastiff or Servo-Skull. This release also adds compatible outfits from other classes and restores missing weapon finishes. [Read the full changelog](CHANGELOG.md).
+The expanded catalog includes standalone clothing pieces, unnamed finishes, and compatible NPC and unreleased variants. Search for `npc` or `unreleased` to find tagged items. [Read the full changelog](CHANGELOG.md).
 
 ## What other players see
 
@@ -36,7 +36,7 @@ Select any image to see it at full size.
 2. Disable For the Drip and its dependent add-ons. Download the **player ZIP** linked above.
 3. Choose one installation method below. If you use Extended Weapon Customization, load it before Driptide.
 
-**Vortex** — Manage Darktide, choose **Mods → Install From File**, select `Driptide-0.19.1.zip`, enable it, deploy and check **Load Order**.
+**Vortex** — Manage Darktide, choose **Mods → Install From File**, select `Driptide-0.20.1.zip`, enable it, deploy and check **Load Order**.
 
 **Manual** — Extract the `Driptide` folder into the game's `mods` folder. Check that `mods/Driptide/Driptide.mod` exists. Add `Driptide` on its own line to `mods/mod_load_order.txt`.
 
@@ -44,7 +44,7 @@ Select any image to see it at full size.
 
 Load a character in the Mourningstar. Close any menus and type `/driptide` in chat. To set a hotkey, press **Esc → Mod Options → Driptide → Toggle Editor**.
 
-Select **Outfits** to try a complete piece, or **Single Pieces** to swap individual parts. Choose a weapon and open **Skins** to browse compatible finishes. Use **Saved Looks → Save Current Look** to keep a favorite.
+Select **Outfits** to try a complete piece, or **Single Pieces** to swap individual parts. Choose a weapon and open **Skins** or **Trinkets**. The **Trinkets** tab appears when the weapon and skin have an attachment point. Use **Saved Looks → Save Current Look** to keep a favorite.
 
 | Command | Action |
 | --- | --- |
@@ -57,7 +57,7 @@ Looks are stored in `%APPDATA%\Fatshark\Darktide\Driptide\`. Back up this folder
 
 ## Testing and known issues
 
-Version 0.19.1 passed Lua syntax checks and simulated tests for startup, outfit changes, companion and weapon skins, area colors, and saved looks. In-game and Vortex testing for this build is still unconfirmed. Some gear combinations can clip, and other weapon mods can interfere with melee skin refreshes.
+The author tested 0.20.1 in Darktide. This build also passed Lua syntax checks and simulated tests for the catalog, weapon trinkets, skins, and saved looks. Vortex installation is unconfirmed. Some variants can look unfinished, some gear combinations can clip, and other weapon mods can interfere with melee skin refreshes.
 
 ## Credits
 

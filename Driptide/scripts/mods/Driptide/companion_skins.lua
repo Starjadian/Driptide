@@ -74,7 +74,7 @@ mod.get_listed_companion_skins = function(self, companion)
   local skins, seen = {}, {}
 
   for _, item in pairs(MasterItems.get_cached() or {}) do
-    if is_skin_for(item, companion) and mod:get_catalog_kind(item) and not seen[item.name] then
+    if is_skin_for(item, companion) and mod:is_catalog_item(item) and not seen[item.name] then
       seen[item.name] = true
       skins[#skins + 1] = item
     end
@@ -120,6 +120,32 @@ mod.get_skin = function(self, slot_name, item)
   elseif mod:has_skins(slot_name) then
     return mod:get_companion_skin(item)
   end
+end
+
+-- Copy of an item with the skin and the trinket chosen by the player, nil if it keeps the look that it really has.
+-- item: the one of the player, not the one that is shared by all the items with the same name
+mod.get_restyled_item = function(self, slot_name, item)
+  local skin = mod:get_skin(slot_name, item)
+
+  if mod:is_weapon_slot(slot_name) then
+    local trinket_name = mod:get_weapon_trinket(item)
+
+    return (skin or trinket_name) and mod:make_skinned_weapon(item, skin, trinket_name) or nil
+  end
+
+  return skin and mod:make_skinned_companion(item, skin) or nil
+end
+
+-- true if an item has the same skin and the same trinket in two customizations
+mod.is_same_style = function(self, slot_name, item, slots_data, other_slots_data)
+  return mod:get_skin_name(slots_data, slot_name, item) == mod:get_skin_name(other_slots_data, slot_name, item) and
+    mod:get_trinket_name(slots_data, item) == mod:get_trinket_name(other_slots_data, item)
+end
+
+-- back to the skin and the trinket that an item really has
+mod.reset_style = function(self, slot_name, item)
+  mod:set_skin_name(slot_name, item, nil)
+  mod:set_trinket_name(item, nil)
 end
 
 mod.make_skinned_item = function(self, item, skin)

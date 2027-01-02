@@ -167,7 +167,7 @@ end
 -- false if one of the textures isn't in the game files
 mod.is_override_available = function(self, item)
   for _, data in pairs(item.texture_material_overrides or {}) do
-    if data.texture ~= "" and not Application.can_get_resource("package", data.texture) then
+    if data.texture ~= "" and not (Managers.package:package_is_known(data.texture) or Application.can_get_resource("package", data.texture)) then
       return false
     end
   end
